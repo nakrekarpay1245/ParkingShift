@@ -1,5 +1,8 @@
 // Simulation Hub modes catalog and pure world/track generators for Race, Drag, Stunt, City, and Taxi/Cargo.
 import { clamp } from "./course.js";
+import { RACE_TRACKS, buildRaceCourse } from "./race_tracks.js";
+
+export { RACE_TRACKS, buildRaceCourse };
 
 export const SIM_MODES = [
   {
@@ -14,8 +17,8 @@ export const SIM_MODES = [
     id: "race",
     kicker: "MOD 02 · PİST",
     title: "YARIŞ",
-    subtitle: "3 turluk pistte 3 yapay zeka rakibine karşı podyum mücadelesi.",
-    tag: "3 TUR · AI",
+    subtitle: "5 kademeli pistte driftle nitro topla, fiziksel yarışçı yapay zekasını geç.",
+    tag: "5 PİST · NİTRO · AI",
     icon: "trophy",
   },
   {
@@ -90,120 +93,13 @@ function makePolylineHelper(pts) {
   return { path, distance, at };
 }
 
-export function makeRaceCourse(weather = "clear", totalLaps = 3) {
-  const box = { minX: -54, maxX: 54, minZ: -64, maxZ: 44 };
-  const raceLoop = [
-    { x: 0, z: 0 },
-    { x: 0, z: -28 },
-    { x: 0, z: -48 },
-    { x: -16, z: -53 },
-    { x: -34, z: -46 },
-    { x: -40, z: -26 },
-    { x: -40, z: 4 },
-    { x: -34, z: 24 },
-    { x: -16, z: 32 },
-    { x: 0, z: 24 },
-    { x: 0, z: 12 },
-  ];
-  const checkpoints = [
-    { id: "cp0", x: 0, z: -42, r: 8.5, h: Math.PI },
-    { id: "cp1", x: -40, z: -12, r: 8.5, h: 0 },
-    { id: "cp2", x: -14, z: 31, r: 8.5, h: Math.PI * 0.5 },
-    { id: "cp3", x: 0, z: 0, r: 8.5, h: Math.PI, isFinish: true },
-  ];
-  const helper = makePolylineHelper([...raceLoop, raceLoop[0]]);
-  const cones = [];
-  // Apex kerb markers along inner island corners
-  const kerbPts = [
-    [-8, -42],
-    [-29, -40],
-    [-31, 16],
-    [-8, 22],
-  ];
-  for (const [kx, kz] of kerbPts) {
-    cones.push({ x: kx, z: kz, r: 0.28, id: cones.length });
-  }
-  const obstacles = [
-    // Infield grandstand & paddock island (safely clear of 13m track corridor)
-    { x: -20, z: -11, w: 12, l: 30, h: 2.6, color: "#3d4a4c" },
-    { x: -20, z: -11, w: 7, l: 18, h: 5.2, color: "#4e5c5f" },
-    // Outer trackside barriers / tire walls
-    { x: 18, z: -18, w: 4.5, l: 36, h: 2.2, color: "#525a5b" },
-  ];
-  const aiLoop1 = raceLoop.map((p) => ({ x: p.x + 2.1, z: p.z }));
-  const aiLoop2 = raceLoop.map((p) => ({ x: p.x - 2.1, z: p.z }));
-  const traffic = [
-    {
-      id: "racer_1",
-      model: "gt",
-      color: "#e63946",
-      speed: 17.5,
-      loop: true,
-      phase: 0.028,
-      waitAtStart: 3.0,
-      isRacer: true,
-      name: "Apex GT",
-      path: aiLoop1,
-    },
-    {
-      id: "racer_2",
-      model: "nova",
-      color: "#38a3f1",
-      speed: 15.8,
-      loop: true,
-      phase: 0.008,
-      waitAtStart: 3.0,
-      isRacer: true,
-      name: "Nova Sport",
-      path: aiLoop2,
-    },
-    {
-      id: "racer_3",
-      model: "muscle",
-      color: "#f4a261",
-      speed: 14.2,
-      loop: true,
-      phase: 0.98,
-      waitAtStart: 3.0,
-      isRacer: true,
-      name: "V8 Muscle",
-      path: aiLoop1,
-    },
-  ];
-  return {
-    i: -10,
-    mode: "race",
-    isFreeRoam: false,
-    name: "Grand Prix Devre Pisti",
-    diff: 2,
-    mech: "special",
-    plaza: true,
-    weather,
-    half: 7,
-    startX: -2.2,
-    startZ: 3.5,
-    startH: Math.PI,
-    path: helper.path,
-    segments: [[helper.distance]],
-    at: helper.at,
-    distance: helper.distance,
-    reverse: false,
-    hint: "Işıklardan sonra sırayla kontrol kapılarından geç ve 3 turu rakiplerinden önce bitir.",
-    goal: { x: 0, z: 0, h: Math.PI, width: 12, length: 5, y: 0 },
-    box,
-    cones,
-    obstacles,
-    ramps: [],
-    decks: [],
-    bumps: [],
-    traffic,
-    race: {
-      totalLaps: clamp(totalLaps, 1, 5),
-      checkpoints,
-      loop: raceLoop,
-      loopLength: helper.distance,
-    },
-  };
+export function makeRaceCourse(
+  weather = "clear",
+  totalLaps = 3,
+  trackId = "coastal_sprint",
+  playerCar = null,
+) {
+  return buildRaceCourse(trackId, weather, totalLaps, playerCar);
 }
 
 export function makeDragCourse(weather = "clear", carTop = 22) {

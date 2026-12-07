@@ -28,6 +28,7 @@ import {
 } from "./editor.js";
 import {
   SIM_MODES,
+  RACE_TRACKS,
   makeRaceCourse,
   makeDragCourse,
   makeStuntCourse,
@@ -72,6 +73,8 @@ let sound = new Sound(save.settings),
   hitTimer = 0;
 let keySet = new Set(),
   touchMap = new Map(),
+  mouseNitro = false,
+  nitroTogglePulse = false,
   lastHud = -1,
   desiredLevel = save.selected,
   manualImmersive = false,
@@ -83,7 +86,12 @@ let keySet = new Set(),
   editorTool = "cone",
   testWeather = "clear",
   activeHubMode = "race",
-  hubOptions = { weather: "clear", raceLaps: 3, jobType: "taxi" };
+  hubOptions = {
+    weather: "clear",
+    raceLaps: 3,
+    raceTrackId: RACE_TRACKS[0].id,
+    jobType: "taxi",
+  };
 
 const GARAGE_CATS = [
   ["tümü", "Tümü"],
@@ -232,8 +240,12 @@ function updateHeader() {
 function utility(section, sub) {
   return `<div class="utility"><div class="crumb micro">${icon("target", 12)}<span>${section}</span><i class="slash">/</i><span>${sub}</span></div><span class="online micro"><i class="dot"></i>${screen === "game" ? "SÜRÜŞ AKTİF" : "SİSTEM HAZIR"}</span></div>`;
 }
-function keysFooter(inGame = false) {
-  return `<div class="control-strip ${inGame ? "game-footer" : ""}"><span class="control-title micro">${icon("keyboard", 15)}<span>KONTROLLER</span></span><span class="control-group"><span class="key-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Sürüş</span><span class="control-group"><kbd>SPACE</kbd>El freni</span><span class="control-group"><kbd>Z</kbd><kbd>X</kbd>Sinyal</span><span class="control-group"><kbd>H</kbd>Korna</span><span class="control-group"><kbd>L</kbd>Far</span><span class="control-group"><kbd>F</kbd>Yavaş</span><span class="mobile-copy">${icon("wheel", 14)}Dokunmatik sürüş desteği</span><button class="help-link" data-action="help">${icon("help", 14)}Nasıl oynanır?</button></div>`;
+function keysFooter(inGame = false, mode = "park") {
+  const zxCopy =
+    mode === "race"
+      ? `<span class="control-group"><kbd>SHIFT</kbd>Nitro</span><span class="control-group"><kbd>X</kbd>Nitro Aç/Kapa</span><span class="control-group"><kbd>Z</kbd>Sinyal</span>`
+      : `<span class="control-group"><kbd>Z</kbd><kbd>X</kbd>Sinyal</span>`;
+  return `<div class="control-strip ${inGame ? "game-footer" : ""}"><span class="control-title micro">${icon("keyboard", 15)}<span>KONTROLLER</span></span><span class="control-group"><span class="key-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Sürüş</span><span class="control-group"><kbd>SPACE</kbd>${mode === "race" ? "Drift / El freni" : "El freni"}</span>${zxCopy}<span class="control-group"><kbd>H</kbd>Korna</span><span class="control-group"><kbd>L</kbd>Far</span><span class="control-group"><kbd>F</kbd>Yavaş</span><span class="mobile-copy">${icon("wheel", 14)}Dokunmatik sürüş desteği</span><button class="help-link" data-action="help">${icon("help", 14)}Nasıl oynanır?</button></div>`;
 }
 function bottom() {
   return `<footer class="bottomline"><span>PARKSHIFT <i class="slash">/</i> SÜRÜŞ SİMÜLATÖRÜ <i class="slash">/</i> V2.0</span><span><i class="dot"></i>${saved ? "YEREL KAYIT ETKİN" : "BU OTURUMDA KAYIT"}</span></footer>`;
@@ -276,16 +288,101 @@ function home() {
   );
 }
 
+function elevStrokeColor(elevRatio) {
+  if (elevRatio < 0.25) return "#56c8f5";
+  if (elevRatio < 0.6) return "#b8e338";
+  if (elevRatio < 0.85) return "#f7a436";
+  return "#ff5845";
+}
+
+function raceTrackSVG(tr) {
+  const pts = tr.pts || [];
+  if (!pts.length) return "";
+  let minX = Infinity,
+    maxX = -Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity,
+    maxY = 0;
+  let peakPt = pts[0];
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+    if ((p.y || 0) > maxY) {
+      maxY = p.y || 0;
+      peakPt = p;
+    }
+  }
+  // Preserve authentic silhouette orientation without axis swapping so all 5 circuits look unmistakably distinct
+  const rawW = Math.max(20, maxX - minX);
+  const rawH = Math.max(20, maxZ - minZ);
+  const midX = (minX + maxX) * 0.5;
+  const midZ = (minZ + maxZ) * 0.5;
+  const scale = Math.min(106 / rawW, 50 / rawH);
+  const toXY = (p) => [64 + (p.x - midX) * scale, 31 + (p.z - midZ) * scale];
+
+  const sampled = [];
+  const segLines = [];
+  const step = Math.max(2, Math.floor(pts.length / 68));
+  let prevP = pts[0];
+  let prevXY = toXY(prevP);
+  sampled.push(`${prevXY[0].toFixed(1)},${prevXY[1].toFixed(1)}`);
+
+  for (let i = step; i < pts.length; i += step) {
+    const curP = pts[i];
+    const curXY = toXY(curP);
+    sampled.push(`${curXY[0].toFixed(1)},${curXY[1].toFixed(1)}`);
+    const avgY = ((prevP.y || 0) + (curP.y || 0)) * 0.5;
+    const ratio = maxY > 0.5 ? avgY / maxY : 0;
+    segLines.push(
+      `<line x1="${prevXY[0].toFixed(1)}" y1="${prevXY[1].toFixed(1)}" x2="${curXY[0].toFixed(1)}" y2="${curXY[1].toFixed(1)}" stroke="${elevStrokeColor(ratio)}" stroke-width="3.2" stroke-linecap="round"/>`,
+    );
+    prevP = curP;
+    prevXY = curXY;
+  }
+  const firstXY = toXY(pts[0]);
+  const closeRatio = maxY > 0.5 ? (((prevP.y || 0) + (pts[0].y || 0)) * 0.5) / maxY : 0;
+  segLines.push(
+    `<line x1="${prevXY[0].toFixed(1)}" y1="${prevXY[1].toFixed(1)}" x2="${firstXY[0].toFixed(1)}" y2="${firstXY[1].toFixed(1)}" stroke="${elevStrokeColor(closeRatio)}" stroke-width="3.2" stroke-linecap="round"/>`,
+  );
+
+  // Elevation profile sparkline strip at bottom (y=65..79)
+  const profPts = ["6,79"];
+  const profTop = 66;
+  const profBase = 79;
+  const profSamples = 32;
+  for (let k = 0; k <= profSamples; k++) {
+    const idx = Math.floor((k / profSamples) * (pts.length - 1));
+    const py = pts[idx].y || 0;
+    const x = 6 + (k / profSamples) * 116;
+    const y = maxY > 0.4 ? profBase - (py / maxY) * (profBase - profTop) : profBase - 1;
+    profPts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  profPts.push("122,79");
+
+  const [s0x, s0y] = firstXY;
+  const [pkx, pky] = toXY(peakPt);
+  const peakBadge =
+    maxY >= 1.5
+      ? `<polygon points="${pkx.toFixed(1)},${(pky - 4.4).toFixed(1)} ${(pkx - 3.6).toFixed(1)},${(pky + 2.6).toFixed(1)} ${(pkx + 3.6).toFixed(1)},${(pky + 2.6).toFixed(1)}" fill="#ff6b4a" stroke="#111517" stroke-width="0.9"/>`
+      : "";
+
+  return `<svg viewBox="0 0 128 84" aria-hidden="true"><polygon class="rt-glow" points="${sampled.join(" ")}"/><g>${segLines.join("")}</g>${peakBadge}<circle class="rt-start" cx="${s0x.toFixed(1)}" cy="${s0y.toFixed(1)}" r="3.4"/><polygon class="rt-elev-fill" points="${profPts.join(" ")}"/></svg>`;
+}
+
 function modeScreen(modeId) {
   const m = SIM_MODES.find((x) => x.id === modeId) || SIM_MODES[1];
   const wOpts = ["clear", "night", "rain", "fog"];
   const isRace = m.id === "race";
   const isTaxi = m.id === "taxi";
+  const selectedTrack =
+    RACE_TRACKS.find((t) => t.id === hubOptions.raceTrackId) || RACE_TRACKS[0];
   const modeBullets = {
     race: [
-      "3 yapay zeka rakibine karşı sıralı kontrol kapılarından geç",
-      "3-2-1 ışık kalkışı, anlık sıra takibi ve podyum kredisi",
-      "Garajdan seçtiğin her aracın hız ve yol tutuşu doğrudan piste yansır",
+      "Kıyıdan Grand Prix'ye 5 farklı geometride yüksek rakımlı ve viyadüklü yarış pisti",
+      "Virajlarda driftle Nitro biriktir; [SHIFT] basılı tut veya [X] tek basışla aç/kapa (sol dönüşle tam uyumlu)",
+      "Normalin ~2,65 katı pist hızları ve gerçekçi yarışçı yapay zekası rakipler",
     ],
     drag: [
       "240 metrelik çift şeritli düzlükte Christmas-tree kalkış ışıkları",
@@ -309,11 +406,22 @@ function modeScreen(modeId) {
     ],
   }[m.id] || [];
 
+  const trackPickerHtml = isRace
+    ? `<div class="section-head" style="margin-top:4px"><h2>PİST SEÇİMİ</h2><span class="rule"></span><span class="tiny-num">05 KADEMELİ PİST</span></div><div class="race-track-grid" role="radiogroup" aria-label="Yarış pistleri">${RACE_TRACKS.map(
+        (tr) => {
+          const isSel = tr.id === selectedTrack.id;
+          const barVal = Math.min(3, Math.ceil((tr.diff || 1) * 0.6));
+          return `<button class="rtrack-card ${isSel ? "selected" : ""}" data-rtrack="${tr.id}" role="radio" aria-checked="${isSel}" aria-label="Pist ${tr.index}: ${tr.name}, ${tr.lengthM} metre"><div class="rt-head"><span class="micro">PİST ${pad(tr.index)}</span>${bars(barVal)}<span class="rt-len">${tr.lengthM} m</span></div><div class="rt-svg">${raceTrackSVG(tr)}</div><h3>${tr.name}</h3><p>${tr.subtitle}</p><div class="rt-tags"><span class="rt-tag">${tr.straightTag}</span><span class="rt-tag elev">${tr.elevationTag}</span></div></button>`;
+        },
+      ).join("")}</div>`
+    : "";
+
   return (
     utility("SİMÜLASYON MODU", m.title) +
     `<div class="screen-title"><div><span class="mode-badge">${icon(m.icon, 13)}${m.kicker}</span><h1>${m.title}<span>.</span></h1><p>${m.subtitle}</p></div><div class="levels-right"><button class="secondary secondary-sm" data-nav="home">${icon("left", 14)}Merkeze Dön</button><div class="screen-count">${m.tag}<small>${modeStatLabel(m.id)}</small></div></div></div>` +
     activeCarBar() +
-    `<div class="mode-lobby"><div class="mode-panel"><div class="tuning-head"><span>MOD SEÇENEKLERİ</span><small>Başlamadan önce ayarla</small></div><div class="opt-group"><span class="micro">HAVA & AYDINLATMA</span><div class="opt-row">${wOpts
+    trackPickerHtml +
+    `<div class="mode-lobby"><div class="mode-panel"><div class="tuning-head"><span>MOD SEÇENEKLERİ</span><small>${isRace ? `${selectedTrack.name} · ${selectedTrack.lengthM} m` : "Başlamadan önce ayarla"}</small></div><div class="opt-group"><span class="micro">HAVA & AYDINLATMA</span><div class="opt-row">${wOpts
       .map(
         (wt) =>
           `<button class="small-btn ${hubOptions.weather === wt ? "on-pill" : ""}" data-mweather="${wt}">${WEATHER_LABEL[wt]}</button>`,
@@ -331,10 +439,10 @@ function modeScreen(modeId) {
       isTaxi
         ? `<div class="opt-group"><span class="micro">VARDİYA TÜRÜ</span><div class="opt-row"><button class="small-btn ${hubOptions.jobType === "taxi" ? "on-pill" : ""}" data-mjob="taxi">Şehir Taksisi (Yolcu)</button><button class="small-btn ${hubOptions.jobType === "cargo" ? "on-pill" : ""}" data-mjob="cargo">Kargo Dağıtımı (Paket)</button></div></div>`
         : ""
-    }<div class="mode-launch-row"><button class="primary" data-action="launchMode">${icon("play", 15)}${m.title} Başlat${icon("arrow", 16, "endarr")}</button><span class="enter-hint"><kbd>${icon("enter", 13)}</kbd>ENTER</span></div></div><div class="mode-panel"><div class="tuning-head"><span>MOD ÖZETİ</span><small>Hazır pist & kurallar</small></div><ul class="mode-bullets">${modeBullets
+    }<div class="mode-launch-row"><button class="primary" data-action="launchMode">${icon("play", 15)}${isRace ? `${selectedTrack.name} · Yarış Başlat` : `${m.title} Başlat`}${icon("arrow", 16, "endarr")}</button><span class="enter-hint"><kbd>${icon("enter", 13)}</kbd>ENTER</span></div></div><div class="mode-panel"><div class="tuning-head"><span>MOD ÖZETİ</span><small>Hazır pist & kurallar</small></div><ul class="mode-bullets">${modeBullets
       .map((line) => `<li>${icon("check", 14)}<span>${line}</span></li>`)
       .join("")}</ul></div></div>` +
-    keysFooter() +
+    keysFooter(false, m.id) +
     bottom()
   );
 }
@@ -409,7 +517,7 @@ function garage() {
 
   return (
     utility("TERMİNAL", "ARAÇ GARAJI") +
-    `<div class="garage-stage ${car.id}"><div class="garage-3d" id="preview-stage" role="img" aria-label="${car.name} 3B stüdyo görünümü"></div><div class="garage-copy"><span class="mode-badge">${icon("garage", 13)}SINIF ${car.tier || 1} &nbsp;/&nbsp; ARAÇ ${pad(garageIndex + 1)}</span><h1>${car.name}</h1><span class="type">${car.type}${car.rearSteer ? " · ARKA AKS DÜMENLEME" : ""}${car.modLevel ? ` · MOD +${car.modLevel}` : ""}</span><p>${car.blurb}</p><div class="garage-cta">${active ? `<span class="available">${icon("check", 16)}Aktif araç</span>` : own ? `<button class="primary" data-action="equip">${icon("check", 15)}Aracı seç</button>` : `<button class="primary" data-action="buy">${icon("token", 16)}${car.price} kredi · Kilidi aç</button>${save.freeplay ? `<button class="secondary secondary-sm" data-action="testEquip">Test Seç</button>` : ""}`}</div></div><div class="garage-arrows"><button class="icon-btn" data-action="prevCar" aria-label="Önceki araç">${icon("left", 16)}</button><span class="micro">${pad(garageIndex + 1)} / ${pad(CARS.length)}</span><button class="icon-btn" data-action="nextCar" aria-label="Sonraki araç">${icon("chev", 16)}</button></div></div><div class="garage-details"><div class="specs garage-specs"><div><span>AZAMİ HIZ</span><b>${Math.round(car.top * 3.6)} <small>km/sa</small></b></div><div><span>İVMELENME</span><b>${car.accel.toFixed(1).replace(".", ",")} <small>m/s²</small></b></div><div><span>FREN / ABS</span><b>${Math.round(car.brake * 10)} <small>${car.abs ? "ABS" : "Kilitli"}</small></b></div><div><span>YOL TUTUŞ</span><b>%${Math.round((car.grip || 1) * 100)} <small>kayma</small></b></div><div><span>GERİ VİTES</span><b>${Math.round(car.reverse * 3.6)} <small>km/sa</small></b></div><div><span>DÖNÜŞ YARIÇAPI</span><b>${(car.wheelbase / Math.tan(car.steer)).toFixed(1).replace(".", ",")} <small>m</small></b></div></div><div class="garage-equip"><span class="equip-pill ${car.lights ? "on" : ""}">FAR: ${LIGHT_LABEL[car.lights || 0]}</span><span class="equip-pill ${car.sensors && car.sensors !== "none" ? "on" : ""}">PARK SENSÖRÜ: ${SENSOR_LABEL[car.sensors || "none"]}</span><span class="equip-pill ${car.creepGear ? "on" : ""}">HASSAS VİTES: ${car.creepGear ? "Var (F / Shift)" : "Yok"}</span><span class="equip-pill ${car.abs ? "on" : ""}">FREN SİSTEMİ: ${car.abs ? "ABS + Kontrollü" : "Mekanik (Kayar)"}</span></div><div class="tuning-panel"><div class="tuning-col"><div class="tuning-head"><span>PERFORMANS YÜKSELTMELERİ</span><small>${canTune ? "Anında uygulanır" : "Yükseltme için aracı satın al"}</small></div><div class="upgrade-grid">${UPGRADE_DEFS.map((u) => {
+    `<div class="garage-stage ${car.id}"><div class="garage-3d" id="preview-stage" role="img" aria-label="${car.name} 3B stüdyo görünümü"></div><div class="garage-copy"><span class="mode-badge">${icon("garage", 13)}SINIF ${car.tier || 1} &nbsp;/&nbsp; ARAÇ ${pad(garageIndex + 1)}</span><h1>${car.name}</h1><span class="type">${car.type}${car.rearSteer ? " · ARKA AKS DÜMENLEME" : ""}${car.modLevel ? ` · MOD +${car.modLevel}` : ""}</span><p>${car.blurb}</p><div class="garage-cta">${active ? `<span class="available">${icon("check", 16)}Aktif araç</span>` : own ? `<button class="primary" data-action="equip">${icon("check", 15)}Aracı seç</button>` : `<button class="primary" data-action="buy">${icon("token", 16)}${car.price} kredi · Kilidi aç</button>${save.freeplay ? `<button class="secondary secondary-sm" data-action="testEquip">Test Seç</button>` : ""}`}<button class="secondary secondary-sm" data-action="auditionEngine" title="Aracın motor sesini dinle">${icon("sound", 15)}Motoru Dinle</button></div></div><div class="garage-arrows"><button class="icon-btn" data-action="prevCar" aria-label="Önceki araç">${icon("left", 16)}</button><span class="micro">${pad(garageIndex + 1)} / ${pad(CARS.length)}</span><button class="icon-btn" data-action="nextCar" aria-label="Sonraki araç">${icon("chev", 16)}</button></div></div><div class="garage-details"><div class="specs garage-specs"><div><span>AZAMİ HIZ</span><b>${Math.round(car.top * 3.6)} <small>km/sa</small></b></div><div><span>İVMELENME</span><b>${car.accel.toFixed(1).replace(".", ",")} <small>m/s²</small></b></div><div><span>FREN / ABS</span><b>${Math.round(car.brake * 10)} <small>${car.abs ? "ABS" : "Kilitli"}</small></b></div><div><span>YOL TUTUŞ</span><b>%${Math.round((car.grip || 1) * 100)} <small>kayma</small></b></div><div><span>GERİ VİTES</span><b>${Math.round(car.reverse * 3.6)} <small>km/sa</small></b></div><div><span>DÖNÜŞ YARIÇAPI</span><b>${(car.wheelbase / Math.tan(car.steer)).toFixed(1).replace(".", ",")} <small>m</small></b></div></div><div class="garage-equip"><span class="equip-pill ${car.lights ? "on" : ""}">FAR: ${LIGHT_LABEL[car.lights || 0]}</span><span class="equip-pill ${car.sensors && car.sensors !== "none" ? "on" : ""}">PARK SENSÖRÜ: ${SENSOR_LABEL[car.sensors || "none"]}</span><span class="equip-pill ${car.creepGear ? "on" : ""}">HASSAS VİTES: ${car.creepGear ? "Var (F / Shift)" : "Yok"}</span><span class="equip-pill ${car.abs ? "on" : ""}">FREN SİSTEMİ: ${car.abs ? "ABS + Kontrollü" : "Mekanik (Kayar)"}</span></div><div class="tuning-panel"><div class="tuning-col"><div class="tuning-head"><span>PERFORMANS YÜKSELTMELERİ</span><small>${canTune ? "Anında uygulanır" : "Yükseltme için aracı satın al"}</small></div><div class="upgrade-grid">${UPGRADE_DEFS.map((u) => {
       const lv = mod[u.key] || 0;
       const isMax = lv >= u.max;
       const cost = isMax ? 0 : save.freeplay ? 0 : u.prices[lv];
@@ -460,15 +568,16 @@ function gameScreen(c) {
   const car = tunedCar();
   const hasSensors = car.sensors && car.sensors !== "none";
   const curCam = getCamMode();
+  const isRace = c.mode === "race";
   const modeTag = {
-    race: "YARIŞ",
+    race: c.trackIndex ? `PİST ${pad(c.trackIndex)}` : "YARIŞ",
     drag: "DRAG",
     stunt: "AKROBASİ",
     city: "ŞEHİR",
     taxi: c.jobType === "cargo" ? "KARGO" : "TAKSİ",
   }[c.mode];
   const badgeNum = modeTag || (c.isTestTrack ? "TEST" : c.isCustom ? "ÖZEL" : pad(c.i + 1));
-  const crumbTop = modeTag ? modeTag : c.isTestTrack ? "SERBEST TEST" : "KARİYER";
+  const crumbTop = isRace ? "YARIŞ PİSTİ" : modeTag ? modeTag : c.isTestTrack ? "SERBEST TEST" : "KARİYER";
   const crumbSub = modeTag
     ? c.name.toLocaleUpperCase("tr-TR")
     : c.isTestTrack
@@ -477,10 +586,56 @@ function gameScreen(c) {
         ? "ÖZEL PARKUR"
         : `PARKUR ${pad(c.i + 1)} / ${courses.length}`;
   const isEndless = Boolean(c.isTestTrack || c.isFreeRoam);
+  const sigOrNitroActions = isRace
+    ? `<button class="small-btn nitro-action" id="btn-nitro" data-touch="nitro" title="Nitro ateşle (SHIFT basılı tut / X aç-kapa)" aria-label="Nitro ateşle">NİTRO <kbd>SHIFT</kbd></button><button class="small-btn" id="btn-sig-l" data-action="sigL" title="Sol sinyal (Z)" aria-label="Sol sinyal">◀ <kbd>Z</kbd></button><button class="small-btn" id="btn-hazard" data-action="hazard" title="Dörtlü flaşör (B)" aria-label="Dörtlü flaşör">▲ <kbd>B</kbd></button>`
+    : `<button class="small-btn" id="btn-sig-l" data-action="sigL" title="Sol sinyal (Z)" aria-label="Sol sinyal">◀ <kbd>Z</kbd></button><button class="small-btn" id="btn-hazard" data-action="hazard" title="Dörtlü flaşör (B)" aria-label="Dörtlü flaşör">▲ <kbd>B</kbd></button><button class="small-btn" id="btn-sig-r" data-action="sigR" title="Sağ sinyal (X)" aria-label="Sağ sinyal">▶ <kbd>X</kbd></button>`;
+  const raceHudOverlays = isRace
+    ? `<div class="race-map-hud hud hudpanel" id="race-map-wrap" aria-label="Pist haritası ve yarışçılar"><div class="rm-head"><span class="micro">PİST HARİTASI</span><b id="race-lap-hud">TUR 1/${c.race?.totalLaps || 3}</b></div><canvas id="race-minimap" width="160" height="114"></canvas></div><div class="nitro-hud hud hudpanel" id="nitro-hud" aria-label="Nitro tankı"><div class="nh-top"><span class="micro">NİTRO <kbd>SHIFT</kbd> · <kbd>X</kbd></span><b id="nitro-pct">45%</b></div><div class="nh-bar"><i id="nitro-fill" style="width:45%"></i></div><div class="nh-sub" id="nitro-sub">SHIFT basılı tut · X aç/kapa</div></div>`
+    : "";
+
+  // Universal radial speedometer dial gauge (240° sweep) scaled cleanly for every mode & car
+  const estTopKmh = (car.top || 10) * (isRace ? 2.65 * 1.34 : c.mode === "drag" ? 1.4 : 1.1) * 3.6;
+  const dialMax = [60, 120, 180, 240, 300].find((v) => v >= estTopKmh) || 240;
+  const dialCx = 66,
+    dialCy = 57,
+    dialR = 47;
+  const polarPt = (deg, rad) => {
+    const a = (deg * Math.PI) / 180;
+    return [dialCx + Math.cos(a) * rad, dialCy + Math.sin(a) * rad];
+  };
+  const arcPath = (d0, d1, rad) => {
+    const [x0, y0] = polarPt(d0, rad);
+    const [x1, y1] = polarPt(d1, rad);
+    const large = Math.abs(d1 - d0) > 180 ? 1 : 0;
+    return `M${x0.toFixed(1)},${y0.toFixed(1)} A${rad},${rad} 0 ${large} 1 ${x1.toFixed(1)},${y1.toFixed(1)}`;
+  };
+  const dialArcLen = (240 / 360) * 2 * Math.PI * dialR;
+  const majorTicks = [];
+  for (let i = 0; i <= 12; i++) {
+    const frac = i / 12;
+    const deg = 150 + frac * 240;
+    const isMaj = i % 2 === 0;
+    const [ox, oy] = polarPt(deg, dialR + 2);
+    const [ix, iy] = polarPt(deg, dialR - (isMaj ? 6.5 : 3.5));
+    const isRed = i >= 10;
+    majorTicks.push(
+      `<line x1="${ox.toFixed(1)}" y1="${oy.toFixed(1)}" x2="${ix.toFixed(1)}" y2="${iy.toFixed(1)}" class="dial-tick ${isMaj ? "maj" : "min"}${isRed ? " red" : ""}"/>`,
+    );
+    if (isMaj) {
+      const [lx, ly] = polarPt(deg, dialR - 11.5);
+      const val = Math.round(frac * dialMax);
+      majorTicks.push(
+        `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="dial-lbl${isRed ? " red" : ""}">${val}</text>`,
+      );
+    }
+  }
+  const hasExtras = Boolean(save.settings.simGear || car.creepGear);
+  const speedDialHtml = `<div class="speed-hud hud hudpanel${hasExtras ? " has-extras" : ""}" data-dialmax="${dialMax}" data-arclen="${dialArcLen.toFixed(2)}"><div class="dial-box"><svg class="speed-dial" viewBox="0 0 132 106" aria-hidden="true"><path class="dial-bg" d="${arcPath(150, 390, dialR)}"/><path class="dial-redzone" d="${arcPath(350, 390, dialR)}"/><path class="dial-fill" id="speed-arc" d="${arcPath(150, 390, dialR)}" stroke-dasharray="${dialArcLen.toFixed(2)}" stroke-dashoffset="${dialArcLen.toFixed(2)}"/>${majorTicks.join("")}<g id="speed-needle" transform="rotate(-120 ${dialCx} ${dialCy})"><line x1="${dialCx}" y1="${dialCy + 5}" x2="${dialCx}" y2="${dialCy - dialR + 7}" class="dial-needle-line"/><circle cx="${dialCx}" cy="${dialCy}" r="4.0" class="dial-cap"/></g></svg><div class="dial-readout"><b class="gear" id="gear">N</b><b class="speed-num" id="speed">00</b><small>KM/SA</small></div></div><div class="speed-extras">${save.settings.simGear ? `<div class="sim-gears" id="sim-gears" role="group" aria-label="Manuel vites">${["P", "R", "N", "D"].map((g) => `<button class="sg-btn" data-sgear="${g}">${g}</button>`).join("")}</div>` : ""}${car.creepGear || !isRace ? `<button class="creep-btn ${car.creepGear ? "" : "locked"}" id="creep-btn" data-action="creep" ${car.creepGear ? "" : "disabled"} title="${car.creepGear ? "Hassas yavaş vites (F)" : "Bu araçta hassas vites yok"}">${car.creepGear ? "YAVAŞ · F" : "YOK"}</button>` : ""}<span class="drift-tag" id="drift-tag" hidden>DRİFT</span></div></div>`;
+
   return (
     utility(crumbTop, crumbSub) +
-    `<div class="game-head"><div class="game-name"><span class="game-num">${badgeNum}</span><h1>${c.name}</h1></div><div class="game-actions">${isEndless ? `<button class="small-btn on-pill" data-action="finishSession">${icon("check", 14)}Oturumu Bitir</button>` : ""}${c.isTestTrack || isEndless ? `<button class="small-btn" id="btn-weather" data-action="weatherCycle">Hava: ${WEATHER_LABEL[c.weather || "clear"]}</button>` : ""}<button class="small-btn" data-action="quickCar" title="Araç değiştir">${icon("wheel", 14)}Araç</button><button class="small-btn" id="btn-sig-l" data-action="sigL" title="Sol sinyal (Z)" aria-label="Sol sinyal">◀ <kbd>Z</kbd></button><button class="small-btn" id="btn-hazard" data-action="hazard" title="Dörtlü flaşör (B)" aria-label="Dörtlü flaşör">▲ <kbd>B</kbd></button><button class="small-btn" id="btn-sig-r" data-action="sigR" title="Sağ sinyal (X)" aria-label="Sağ sinyal">▶ <kbd>X</kbd></button><button class="small-btn" id="btn-lights" data-action="lights" ${car.lights ? "" : "disabled"} title="Far uzun/kısa (L)" aria-label="Far">Far <kbd>L</kbd></button><button class="small-btn" data-action="horn" title="Korna (H)" aria-label="Korna">Korna <kbd>H</kbd></button><button class="small-btn" id="btn-camera" data-action="camera" title="Kamera açısını değiştir (C / 1-6)" aria-label="Kamera açısını değiştir">${icon("cam", 15)}<span id="cam-btn-label">${CAM_SHORT[curCam] || "Takip"}</span> <kbd>C</kbd></button><button class="small-btn" data-action="fullscreen" title="Tam ekran" aria-label="Tam ekran">${icon("full", 15)}</button><button class="small-btn" data-action="pause" title="Oyunu duraklat" aria-label="Oyunu duraklat">${icon("pause", 14)}Duraklat <kbd>ESC</kbd></button></div></div><div class="game-frame" id="gameframe"><div class="viewport" id="viewport"></div><div class="countdown-banner" id="countdown-banner" hidden></div><div class="cam-hud hud" id="cam-hud" role="group" aria-label="Kamera açıları">${CAM_SHORT.map((lbl, idx) => `<button class="cam-btn ${idx === curCam ? "on" : ""}" data-cam="${idx}" title="${CAM_NAMES[idx]} (${idx + 1})" aria-pressed="${idx === curCam}"><b>${idx + 1}</b><span>${lbl}</span></button>`).join("")}</div><div class="health-hud hud hudpanel" role="meter" aria-label="Araç sağlamlığı" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5">${icon("shield", 20)}<div><span class="micro">ARAÇ SAĞLAMLIĞI</span><div class="health-segs" id="health"></div></div></div><div class="obj-hud hud hudpanel" id="objective" hidden></div><div class="time-hud hud hudpanel">${icon("clock", 16)}<span id="timer">00:00,0</span></div><div class="backup-cam-wrap hud hudpanel" id="backup-wrap" hidden><span class="micro">GERİ KAMERA</span><canvas id="backup-cam" width="192" height="108"></canvas></div><div class="speed-hud hud hudpanel"><b class="gear" id="gear">N</b><b class="speed-num" id="speed">00</b><small>KM/SA</small>${save.settings.simGear ? `<div class="sim-gears" id="sim-gears" role="group" aria-label="Manuel vites">${["P", "R", "N", "D"].map((g) => `<button class="sg-btn" data-sgear="${g}">${g}</button>`).join("")}</div>` : ""}<button class="creep-btn ${car.creepGear ? "" : "locked"}" id="creep-btn" data-action="creep" ${car.creepGear ? "" : "disabled"} title="${car.creepGear ? "Hassas yavaş vites (F / Shift)" : "Bu araçta hassas vites yok"}">${car.creepGear ? "YAVAŞ · F" : "YOK"}</button><span class="drift-tag" id="drift-tag" hidden>DRİFT</span></div>${hasSensors ? `<div class="sensor-hud hud hudpanel" id="sensor-hud" aria-label="Park sensörü"><div class="sensor-box"><i class="s-arc front" data-sdir="front"></i><i class="s-arc rear" data-sdir="rear"></i><i class="s-arc left" data-sdir="left"></i><i class="s-arc right" data-sdir="right"></i><i class="s-car"></i></div><div class="sensor-meta"><span class="micro">SENSÖR</span><b id="sensor-dist">—</b></div></div>` : ""}<div class="goal-hud hud hudpanel">${icon("target", 15)}<b id="dist">— m</b></div><div class="game-instruction">${icon("flag", 15)}<span id="prompt">Yeşil alana ilerle ve içinde dur.</span><i class="holdbar" id="hold"></i></div></div><div class="touchpad" aria-label="Dokunmatik sürüş kontrolleri"><div class="touch-group"><button class="touch-key" data-touch="left" aria-label="Sola dön">${icon("left")}</button><button class="touch-key" data-touch="right" aria-label="Sağa dön">${icon("chev")}</button>${car.creepGear ? `<button class="touch-key creep-touch" id="creep-touch" data-action="creep" aria-label="Hassas yavaş vites">Y</button>` : ""}</div><div class="touch-group"><button class="touch-key brakes" data-touch="brake" aria-label="El freni">${icon("brake")}</button><button class="touch-key" data-touch="down" aria-label="Fren ve geri vites">${icon("down")}</button><button class="touch-key gas" data-touch="up" aria-label="Gaz">${icon("up")}</button></div></div><div class="game-tip">${icon("info", 14)}<span>${c.hint}</span></div>` +
-    keysFooter(true) +
+    `<div class="game-head"><div class="game-name"><span class="game-num">${badgeNum}</span><h1>${c.name}</h1></div><div class="game-actions">${isEndless ? `<button class="small-btn on-pill" data-action="finishSession">${icon("check", 14)}Oturumu Bitir</button>` : ""}${c.isTestTrack || isEndless ? `<button class="small-btn" id="btn-weather" data-action="weatherCycle">Hava: ${WEATHER_LABEL[c.weather || "clear"]}</button>` : ""}<button class="small-btn" data-action="quickCar" title="Araç değiştir">${icon("wheel", 14)}Araç</button>${sigOrNitroActions}<button class="small-btn" id="btn-lights" data-action="lights" ${car.lights ? "" : "disabled"} title="Far uzun/kısa (L)" aria-label="Far">Far <kbd>L</kbd></button><button class="small-btn" data-action="horn" title="Korna (H)" aria-label="Korna">Korna <kbd>H</kbd></button><button class="small-btn" id="btn-camera" data-action="camera" title="Kamera açısını değiştir (C / 1-6)" aria-label="Kamera açısını değiştir">${icon("cam", 15)}<span id="cam-btn-label">${CAM_SHORT[curCam] || "Takip"}</span> <kbd>C</kbd></button><button class="small-btn" data-action="fullscreen" title="Tam ekran" aria-label="Tam ekran">${icon("full", 15)}</button><button class="small-btn" data-action="pause" title="Oyunu duraklat" aria-label="Oyunu duraklat">${icon("pause", 14)}Duraklat <kbd>ESC</kbd></button></div></div><div class="game-frame" id="gameframe"><div class="viewport" id="viewport"></div><div class="countdown-banner" id="countdown-banner" hidden></div><div class="cam-hud hud" id="cam-hud" role="group" aria-label="Kamera açıları">${CAM_SHORT.map((lbl, idx) => `<button class="cam-btn ${idx === curCam ? "on" : ""}" data-cam="${idx}" title="${CAM_NAMES[idx]} (${idx + 1})" aria-pressed="${idx === curCam}"><b>${idx + 1}</b><span>${lbl}</span></button>`).join("")}</div><div class="health-hud hud hudpanel" role="meter" aria-label="Araç sağlamlığı" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5">${icon("shield", 20)}<div><span class="micro">ARAÇ SAĞLAMLIĞI</span><div class="health-segs" id="health"></div></div></div><div class="obj-hud hud hudpanel" id="objective" hidden></div><div class="time-hud hud hudpanel">${icon("clock", 16)}<span id="timer">00:00,0</span></div>${raceHudOverlays}<div class="backup-cam-wrap hud hudpanel" id="backup-wrap" hidden><span class="micro">GERİ KAMERA</span><canvas id="backup-cam" width="192" height="108"></canvas></div>${speedDialHtml}${hasSensors ? `<div class="sensor-hud hud hudpanel" id="sensor-hud" aria-label="Park sensörü"><div class="sensor-box"><i class="s-arc front" data-sdir="front"></i><i class="s-arc rear" data-sdir="rear"></i><i class="s-arc left" data-sdir="left"></i><i class="s-arc right" data-sdir="right"></i><i class="s-car"></i></div><div class="sensor-meta"><span class="micro">SENSÖR</span><b id="sensor-dist">—</b></div></div>` : ""}<div class="goal-hud hud hudpanel">${icon("target", 15)}<b id="dist">— m</b></div><div class="game-instruction">${icon("flag", 15)}<span id="prompt">Yeşil alana ilerle ve içinde dur.</span><i class="holdbar" id="hold"></i></div></div><div class="touchpad" aria-label="Dokunmatik sürüş kontrolleri"><div class="touch-group"><button class="touch-key" data-touch="left" aria-label="Sola dön">${icon("left")}</button><button class="touch-key" data-touch="right" aria-label="Sağa dön">${icon("chev")}</button>${car.creepGear ? `<button class="touch-key creep-touch" id="creep-touch" data-action="creep" aria-label="Hassas yavaş vites">Y</button>` : ""}</div><div class="touch-group"><button class="touch-key brakes" data-touch="brake" aria-label="El freni">${icon("brake")}</button>${isRace ? `<button class="touch-key nitro-touch" data-touch="nitro" aria-label="Nitro ateşle">N₂O</button>` : ""}<button class="touch-key" data-touch="down" aria-label="Fren ve geri vites">${icon("down")}</button><button class="touch-key gas" data-touch="up" aria-label="Gaz">${icon("up")}</button></div></div><div class="game-tip">${icon("info", 14)}<span>${c.hint}</span></div>` +
+    keysFooter(true, c.mode || "park") +
     bottom()
   );
 }
@@ -552,6 +707,8 @@ function drawPage(scroll = true) {
 function clearInput() {
   keySet.clear();
   touchMap.clear();
+  mouseNitro = false;
+  nitroTogglePulse = false;
   for (let b of $$(".touch-key.down")) b.classList.remove("down");
 }
 function stopLoop() {
@@ -589,6 +746,7 @@ function navigate(to) {
   go(to);
 }
 function go(to) {
+  sound.stopAudition?.();
   if (screen === "game") leaveGame();
   else closeDialog(false);
   screen = to;
@@ -685,7 +843,14 @@ function launchHubMode(modeId = activeHubMode) {
   if (modeId === "park") {
     startLevel();
   } else if (modeId === "race") {
-    startCourseObj(makeRaceCourse(w, hubOptions.raceLaps || 3));
+    startCourseObj(
+      makeRaceCourse(
+        w,
+        hubOptions.raceLaps || 3,
+        hubOptions.raceTrackId || RACE_TRACKS[0].id,
+        car,
+      ),
+    );
   } else if (modeId === "drag") {
     startCourseObj(makeDragCourse(w, car.top));
   } else if (modeId === "stunt") {
@@ -699,14 +864,148 @@ function launchHubMode(modeId = activeHubMode) {
 
 function inputs() {
   const t = new Set(touchMap.values());
+  const nitroHold =
+    keySet.has("ShiftLeft") ||
+    keySet.has("ShiftRight") ||
+    keySet.has("KeyN") ||
+    (!drive?.simGear && keySet.has("KeyE")) ||
+    t.has("nitro") ||
+    mouseNitro;
+  const nitroToggleKey = keySet.has("KeyX") || nitroTogglePulse;
   return {
     up: keySet.has("KeyW") || keySet.has("ArrowUp") || t.has("up"),
     down: keySet.has("KeyS") || keySet.has("ArrowDown") || t.has("down"),
     left: keySet.has("KeyA") || keySet.has("ArrowLeft") || t.has("left"),
     right: keySet.has("KeyD") || keySet.has("ArrowRight") || t.has("right"),
     brake: keySet.has("Space") || t.has("brake"),
+    nitroHold,
+    nitroToggleKey,
+    nitro: nitroHold || nitroToggleKey,
   };
 }
+
+function drawRaceMinimap(d) {
+  const cvs = $("#race-minimap");
+  const loop = d?.course?.race?.loop;
+  if (!cvs || !loop || !loop.length) return;
+  const ctx = cvs.getContext("2d");
+  if (!ctx) return;
+  const w = cvs.width,
+    h = cvs.height;
+  if (cvs._cacheId !== d.course.trackId) {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity,
+      maxY = 0,
+      peakPt = loop[0];
+    for (const p of loop) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+      if ((p.y || 0) > maxY) {
+        maxY = p.y || 0;
+        peakPt = p;
+      }
+    }
+    const spanX = Math.max(20, maxX - minX);
+    const spanZ = Math.max(20, maxZ - minZ);
+    const scale = Math.min((w - 22) / spanX, (h - 20) / spanZ);
+    cvs._map = {
+      ox: w * 0.5 - ((minX + maxX) * 0.5) * scale,
+      oy: h * 0.5 - ((minZ + maxZ) * 0.5) * scale,
+      scale,
+      maxY,
+      peakPt,
+    };
+    cvs._cacheId = d.course.trackId;
+  }
+  const { ox, oy, scale, maxY, peakPt } = cvs._map;
+  ctx.clearRect(0, 0, w, h);
+
+  // Dark road border
+  ctx.beginPath();
+  for (let i = 0; i < loop.length; i += 2) {
+    const px = ox + loop[i].x * scale;
+    const py = oy + loop[i].z * scale;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.lineWidth = 7.2;
+  ctx.strokeStyle = "#20282b";
+  ctx.stroke();
+
+  // Elevation-coded centerline segments
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = "round";
+  for (let i = 0; i < loop.length; i += 4) {
+    const a = loop[i];
+    const b = loop[(i + 4) % loop.length];
+    const ratio = maxY > 0.5 ? (((a.y || 0) + (b.y || 0)) * 0.5) / maxY : 0;
+    ctx.beginPath();
+    ctx.moveTo(ox + a.x * scale, oy + a.z * scale);
+    ctx.lineTo(ox + b.x * scale, oy + b.z * scale);
+    ctx.strokeStyle = elevStrokeColor(ratio);
+    ctx.stroke();
+  }
+
+  // Peak summit triangle beacon on minimap
+  if (maxY >= 1.5 && peakPt) {
+    const px = ox + peakPt.x * scale;
+    const py = oy + peakPt.z * scale;
+    ctx.fillStyle = "#ff6842";
+    ctx.beginPath();
+    ctx.moveTo(px, py - 4.5);
+    ctx.lineTo(px - 3.6, py + 2.5);
+    ctx.lineTo(px + 3.6, py + 2.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Start / finish tick
+  const p0 = loop[0];
+  const s0x = ox + p0.x * scale;
+  const s0y = oy + p0.z * scale;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(s0x - Math.cos(p0.h) * 4.5, s0y + Math.sin(p0.h) * 4.5);
+  ctx.lineTo(s0x + Math.cos(p0.h) * 4.5, s0y - Math.sin(p0.h) * 4.5);
+  ctx.stroke();
+
+  // Next active checkpoint beacon
+  const cp = d.race?.checkpoints?.[d.race.cpIndex];
+  if (cp) {
+    ctx.fillStyle = cp.isFinish ? "#ffcf48" : "#38c8ff";
+    ctx.beginPath();
+    ctx.arc(ox + cp.x * scale, oy + cp.z * scale, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // AI rivals
+  for (const t of d.traffic || []) {
+    if (!t.isRacer) continue;
+    ctx.fillStyle = t.color || "#ff5a5a";
+    ctx.beginPath();
+    ctx.arc(ox + t.x * scale, oy + t.z * scale, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0e1214";
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+  }
+
+  // Player dot
+  ctx.fillStyle = "#c8f147";
+  ctx.beginPath();
+  ctx.arc(ox + d.x * scale, oy + d.z * scale, 4.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#141d0a";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+}
+
 function frame(ts) {
   anim = 0;
   if (!drive || screen !== "game" || paused) return;
@@ -717,9 +1016,19 @@ function frame(ts) {
     s = 1 / 90;
   while (acc >= s && drive.status === "run") {
     drive.step(s, k);
+    nitroTogglePulse = false;
+    k.nitroToggleKey = keySet.has("KeyX");
+    k.nitro = k.nitroHold || k.nitroToggleKey;
     acc -= s;
   }
   view.render(drive, dt, getCamMode());
+  const gf = $("#gameframe");
+  if (gf) gf.classList.toggle("nitro-on", Boolean(drive.nitroActive));
+  if (drive.race) {
+    const nf = $("#nitro-fill");
+    if (nf) nf.style.width = `${Math.round((drive.nitro || 0) * 100)}%`;
+    drawRaceMinimap(drive);
+  }
   const bWrap = $("#backup-wrap");
   if (bWrap) {
     const showBackup =
@@ -733,10 +1042,21 @@ function frame(ts) {
   updateHud();
   sound.drive(
     drive.v,
-    k.up || k.down,
+    drive.engineGas,
     drive.status === "run",
     drive.car,
     drive.tireSqueal,
+    {
+      braking: drive.braking,
+      creepMode: drive.creepMode,
+      gearSelect: drive.gearSelect,
+      wheelSpin: drive.wheelSpin,
+      drift: drive.driftIntensity,
+      nitroActive: Boolean(drive.nitroActive),
+      countdown: drive.countdown,
+      topScale: drive.mode === "race" ? 2.65 : 1,
+      dt,
+    },
   );
   if (drive.status === "run" && !paused) anim = requestAnimationFrame(frame);
 }
@@ -758,7 +1078,24 @@ function updateHud(force = false) {
     meter?.setAttribute("aria-valuemax", String(segCount));
     meter?.setAttribute("aria-valuenow", String(d.health));
   }
-  $("#speed").textContent = pad(Math.round(Math.abs(d.v) * 3.6));
+  const kmh = Math.round(Math.abs(d.v) * 3.6);
+  $("#speed").textContent = pad(kmh);
+  const sHudWrap = $(".speed-hud");
+  if (sHudWrap) {
+    const dialMax = Number(sHudWrap.dataset.dialmax || 120);
+    const arcLen = Number(sHudWrap.dataset.arclen || 192.68);
+    const frac = clamp(kmh / Math.max(20, dialMax), 0, 1);
+    const deg = -120 + frac * 240;
+    const needle = $("#speed-needle");
+    const arc = $("#speed-arc");
+    if (needle) needle.setAttribute("transform", `rotate(${deg.toFixed(1)} 66 57)`);
+    if (arc) {
+      arc.setAttribute("stroke-dashoffset", (arcLen * (1 - frac)).toFixed(2));
+      arc.classList.toggle("nitro", Boolean(d.nitroActive));
+      arc.classList.toggle("red", !d.nitroActive && frac > 0.82);
+    }
+    sHudWrap.classList.toggle("nitro", Boolean(d.nitroActive));
+  }
   $("#gear").textContent = d.simGear
     ? d.gearSelect
     : d.creepMode
@@ -788,6 +1125,33 @@ function updateHud(force = false) {
   $("#btn-sig-r")?.classList.toggle("on-pill", d.turnSignal < 0);
   $("#btn-hazard")?.classList.toggle("on-pill", Boolean(d.hazard));
   $("#btn-lights")?.classList.toggle("on-pill", Boolean(d.highBeam && d.car.lights > 0));
+  $("#btn-nitro")?.classList.toggle("on-pill", Boolean(d.nitroActive));
+  if (d.race) {
+    const pct = Math.round((d.nitro || 0) * 100);
+    const nHud = $("#nitro-hud");
+    if (nHud) {
+      nHud.classList.toggle("firing", Boolean(d.nitroActive));
+      nHud.classList.toggle("charging", (d.nitroGain || 0) > 0.05 && !d.nitroActive);
+    }
+    const nPct = $("#nitro-pct");
+    if (nPct) nPct.textContent = `${pct}%`;
+    const nFill = $("#nitro-fill");
+    if (nFill) nFill.style.width = `${pct}%`;
+    const nSub = $("#nitro-sub");
+    if (nSub) {
+      nSub.textContent = d.nitroActive
+        ? d.nitroLatched && !keySet.has("ShiftLeft") && !keySet.has("ShiftRight")
+          ? "NİTRO AÇIK! [X] ile kapat"
+          : "NİTRO ATEŞLENDİ!"
+        : (d.nitroGain || 0) > 0.05
+          ? "DRİFT İLE DOLUYOR +"
+          : pct >= 98
+            ? "TANK TAM DOLU · SHIFT / X"
+            : "SHIFT basılı tut · X aç/kapa";
+    }
+    const rLap = $("#race-lap-hud");
+    if (rLap) rLap.textContent = `TUR ${d.race.lap}/${d.race.totalLaps}`;
+  }
 
   const sHud = $("#sensor-hud");
   if (sHud && d.sensorData) {
@@ -1149,9 +1513,11 @@ function resultModal() {
   if (mode !== "park" || r.isTestTrack) {
     const title =
       mode === "race"
-        ? r.rank === 1
-          ? "1. Sıra! Yarış Şampiyonu"
-          : `${r.rank}. Sırada Tamamlandı`
+        ? !r.win
+          ? "Yarış Tamamlanamadı"
+          : (r.rank || 1) === 1
+            ? "1. Sıra! Yarış Şampiyonu"
+            : `${r.rank}. Sırada Tamamlandı`
         : mode === "drag"
           ? r.win
             ? "Drag Zaferi!"
@@ -1165,7 +1531,7 @@ function resultModal() {
                 : "Test Sürüşü Tamamlandı";
     const stat1 =
       mode === "race"
-        ? `<small>SIRALAMA</small><b>${r.rank || 1} / 4</b>`
+        ? `<small>SIRALAMA</small><b>${r.rank || 1} / ${r.totalRacers || 4}</b>`
         : mode === "drag"
           ? `<small>TEPE HIZ</small><b>${r.maxSpeedKmh || 0} KM/SA</b>`
           : mode === "stunt"
@@ -1179,10 +1545,11 @@ function resultModal() {
       mode === "stunt"
         ? `<small>HAVA SÜRESİ</small><b>${(r.airTime || 0).toFixed(1)} s</b>`
         : `<small>SÜRE</small><b>${formatTime(r.time)}</b>`;
+    const litStars = r.win ? (r.stars || 1) : (r.stars || 0);
     openModal(
       "result",
       modHeader(r.courseName.toLocaleUpperCase("tr-TR"), title, false) +
-        `<div class="result-art" aria-label="${r.stars || 3} yıldız">${[1, 2, 3].map((n) => icon("star", 46, n <= (r.stars || 1) ? "lit" : "")).join("")}</div>${achNote}<div class="result-stats"><div>${stat1}</div><div>${stat2}</div><div><small>ÖDÜL</small><b class="reward">${icon("token", 15)}+${r.reward}</b></div></div><div class="stack"><button class="primary" data-action="retry">${icon("repeat", 15)}Tekrar Oyna</button><div class="two-buttons">${mode !== "park" ? `<button class="secondary" data-action="backMode">${icon("left", 14)}Mod Lobisi</button>` : `<button class="secondary" data-action="quickCar">${icon("wheel", 14)}Araç Seç</button>`}<button class="secondary" data-action="quit">${icon("home", 14)}Ana Merkez</button></div></div>`,
+        `<div class="result-art" aria-label="${litStars} yıldız">${[1, 2, 3].map((n) => icon("star", 46, n <= litStars ? "lit" : "")).join("")}</div>${achNote}<div class="result-stats"><div>${stat1}</div><div>${stat2}</div><div><small>ÖDÜL</small><b class="reward">${icon("token", 15)}+${r.reward}</b></div></div><div class="stack"><button class="primary" data-action="retry">${icon("repeat", 15)}Tekrar Oyna</button><div class="two-buttons">${mode !== "park" ? `<button class="secondary" data-action="backMode">${icon("left", 14)}Mod Lobisi</button>` : `<button class="secondary" data-action="quickCar">${icon("wheel", 14)}Araç Seç</button>`}<button class="secondary" data-action="quit">${icon("home", 14)}Ana Merkez</button></div></div>`,
     );
     return;
   }
@@ -1298,7 +1665,7 @@ function helpModal() {
         )
         .join(
           "",
-        )}</div><div class="key-list"><div><kbd>SPACE</kbd>El freni / Drift</div><div><kbd>F</kbd><kbd>SHIFT</kbd>Hassas vites</div><div><kbd>Z</kbd><kbd>X</kbd><kbd>B</kbd>Sinyal & Dörtlü</div><div><kbd>H</kbd><kbd>L</kbd>Korna & Far</div><div><kbd>Q</kbd><kbd>E</kbd>Vites P-R-N-D</div><div><kbd>C</kbd><kbd>1-6</kbd>Kamera (6 açı)</div></div><div class="mod-actions"><button class="primary" data-action="${latestResult ? "backResult" : "close"}">Anladım ${icon("check", 15)}</button></div>`,
+        )}</div><div class="key-list"><div><kbd>SPACE</kbd>Drift / El freni</div><div><kbd>SHIFT</kbd>Nitro basılı tut</div><div><kbd>X</kbd>Nitro Aç/Kapa (Tek tık)</div><div><kbd>F</kbd>Hassas vites</div><div><kbd>Z</kbd><kbd>B</kbd>Sinyal & Dörtlü</div><div><kbd>H</kbd><kbd>L</kbd>Korna & Far</div><div><kbd>C</kbd><kbd>1-6</kbd>Kamera (6 açı)</div></div><div class="mod-actions"><button class="primary" data-action="${latestResult ? "backResult" : "close"}">Anladım ${icon("check", 15)}</button></div>`,
     true,
   );
 }
@@ -1469,16 +1836,21 @@ function act(id) {
       toast(save.settings.sfx ? "Ses efektleri açık" : "Ses efektleri kapalı");
       break;
     case "prevCar":
+      sound.stopAudition?.();
       garageIndex = (garageIndex - 1 + CARS.length) % CARS.length;
       if (garageCategory !== "tümü" && CARS[garageIndex].category !== garageCategory)
         garageCategory = "tümü";
       drawPage(false);
       break;
     case "nextCar":
+      sound.stopAudition?.();
       garageIndex = (garageIndex + 1) % CARS.length;
       if (garageCategory !== "tümü" && CARS[garageIndex].category !== garageCategory)
         garageCategory = "tümü";
       drawPage(false);
+      break;
+    case "auditionEngine":
+      sound.audition(tunedCar(CARS[garageIndex]));
       break;
     case "equip": {
       let c = CARS[garageIndex];
@@ -1680,7 +2052,8 @@ function init() {
     let b = e.target.closest("button");
     if (!b || b.disabled || b.dataset.touch) return;
     sound.unlock();
-    if (b.dataset.action !== "mute") sound.fx("tap");
+    if (b.dataset.action !== "mute" && b.dataset.action !== "auditionEngine")
+      sound.fx("tap");
     if (b.dataset.nav) {
       navigate(b.dataset.nav);
       return;
@@ -1700,6 +2073,11 @@ function init() {
     }
     if (b.dataset.mlaps) {
       hubOptions.raceLaps = Number(b.dataset.mlaps);
+      drawPage(false);
+      return;
+    }
+    if (b.dataset.rtrack) {
+      hubOptions.raceTrackId = b.dataset.rtrack;
       drawPage(false);
       return;
     }
@@ -1855,6 +2233,7 @@ function init() {
       return;
     }
     if (b.dataset.car !== undefined) {
+      sound.stopAudition?.();
       garageIndex = Number(b.dataset.car);
       drawPage(false);
       return;
@@ -1944,6 +2323,9 @@ function init() {
     }
     if (screen === "game" && drive?.status === "run") {
       if (
+        (drive.mode === "race" &&
+          (["KeyX", "ShiftLeft", "ShiftRight", "KeyN"].includes(e.code) ||
+            (!drive.simGear && e.code === "KeyE"))) ||
         [
           "KeyW",
           "KeyA",
@@ -1959,6 +2341,9 @@ function init() {
         e.preventDefault();
         if (!paused) {
           if (!keySet.has(e.code)) sound.unlock();
+          if (drive.mode === "race" && e.code === "KeyX" && !e.repeat) {
+            nitroTogglePulse = true;
+          }
           keySet.add(e.code);
         }
         return;
@@ -2031,14 +2416,29 @@ function init() {
   document.addEventListener("keyup", (e) => keySet.delete(e.code));
   document.addEventListener("pointerdown", (e) => {
     let b = e.target.closest("[data-touch]");
-    if (!b || paused || screen !== "game" || dialog) return;
-    e.preventDefault();
-    sound.unlock();
-    b.setPointerCapture(e.pointerId);
-    touchMap.set(e.pointerId, b.dataset.touch);
-    b.classList.add("down");
+    if (b) {
+      if (paused || screen !== "game" || dialog) return;
+      e.preventDefault();
+      sound.unlock();
+      b.setPointerCapture(e.pointerId);
+      touchMap.set(e.pointerId, b.dataset.touch);
+      b.classList.add("down");
+      return;
+    }
+    if (
+      e.button === 0 &&
+      !paused &&
+      screen === "game" &&
+      !dialog &&
+      drive?.mode === "race" &&
+      e.target.closest("#viewport")
+    ) {
+      sound.unlock();
+      mouseNitro = true;
+    }
   });
   function release(e) {
+    mouseNitro = false;
     if (!touchMap.has(e.pointerId)) return;
     let control = touchMap.get(e.pointerId);
     touchMap.delete(e.pointerId);

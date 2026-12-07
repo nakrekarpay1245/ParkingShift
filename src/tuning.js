@@ -93,6 +93,7 @@ export function effectiveCar(car, mod = null) {
     lights,
     sensors: sensorOrder[nextSensorIdx],
     creepGear,
+    engineMod: eng,
     modLevel: eng + brk + tir + tch,
   };
 }

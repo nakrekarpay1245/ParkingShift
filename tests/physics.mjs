@@ -22,12 +22,19 @@ import {
 } from "../src/editor.js";
 import {
   SIM_MODES,
+  RACE_TRACKS,
   makeRaceCourse,
   makeDragCourse,
   makeStuntCourse,
   makeCityCourse,
   makeDeliveryCourse,
 } from "../src/modes.js";
+import {
+  ENGINE_PROFILES,
+  resolveEngineProfile,
+  createEngineState,
+  computeEngineTelemetry,
+} from "../src/engine_audio.js";
 const dt = 1 / 90;
 function autopark(course, car) {
   let result = null,
@@ -1217,8 +1224,11 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(vipDrive.vipComfort < 100, "Sharp swerving & fast bumps reduce VIP comfort");
   vipDrive.vipComfort = 1;
   vipDrive.moved = true;
-  vipDrive.vLat = 5.0;
-  vipDrive.step(dt, { up: true, left: true });
+  vipDrive.vx = Math.cos(vipDrive.h) * 8.0;
+  vipDrive.vz = -Math.sin(vipDrive.h) * 8.0;
+  for (let i = 0; i < 6 && vipDrive.status === "run"; i++) {
+    vipDrive.step(dt, { up: true, left: true });
+  }
   assert.equal(vipDrive.status, "lost");
   assert.equal(vipReason, "vip");
 
@@ -1341,8 +1351,390 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(Boolean(finale.course.washZone), true);
 }
 
+// 13) Bespoke Engine Audio Architecture (54 unique vehicles, RPM/gearshifts, BOV, overrun pops, air brakes & telemetry)
+{
+  assert.equal(CARS.length, 54, "Expected 54 vehicles in catalog");
+  const fingerprints = new Set();
+  for (const car of CARS) {
+    const prof = ENGINE_PROFILES[car.id];
+    assert.ok(prof, `Missing engine sound profile for ${car.id}`);
+    assert.ok(prof.idleHz > 14 && prof.redlineHz > prof.idleHz, `${car.id} valid freq span`);
+    assert.ok(prof.masterVol > 0.05 && prof.masterVol <= 0.2, `${car.id} safe masterVol`);
+    const fp = [
+      prof.arch,
+      prof.idleHz,
+      prof.redlineHz,
+      prof.gears,
+      prof.throatHz,
+      prof.throatGain,
+      prof.detune2,
+      prof.whineMode,
+      prof.whineBase,
+      prof.whineSpan,
+      prof.whineGain,
+      prof.lopeHz,
+      prof.lopeDepth,
+      prof.drive,
+      prof.bovLevel,
+      prof.popLevel,
+      prof.airBrake,
+    ].join("|");
+    assert.equal(fingerprints.has(fp), false, `Duplicate engine sound fingerprint for ${car.id}`);
+    fingerprints.add(fp);
+
+    // Quick simulation of engine DSP loop for every single car
+    const st = createEngineState();
+    const out = computeEngineTelemetry(st, 1 / 60, car, {
+      v: car.top * 0.65,
+      gas: true,
+      gearSelect: "D",
+    });
+    assert.ok(out.fundHz >= prof.idleHz && out.cutoffHz >= prof.cutoffBase);
+  }
+  assert.equal(fingerprints.size, 54, "All 54 vehicle engine sounds are strictly distinct");
+
+  // Multi-speed ICE upshift check (Muscle V8 & Şimşek V10) vs EV seamless ramp (Fantom EV-X)
+  const v10 = CARS.find((c) => c.id === "simsek_v10");
+  const evHyper = CARS.find((c) => c.id === "fantom_apex");
+  const sV10 = createEngineState();
+  let upshifts = 0;
+  for (let i = 0; i <= 120; i++) {
+    const out = computeEngineTelemetry(sV10, 1 / 60, v10, {
+      v: (i / 120) * v10.top,
+      gas: true,
+      gearSelect: "D",
+    });
+    if (out.shiftEvent > 0) upshifts++;
+  }
+  assert.ok(upshifts >= 4, `V10 executes multi-gear upshifts during pull (got ${upshifts})`);
+
+  const sEv = createEngineState();
+  let evShifts = 0;
+  for (let i = 0; i <= 90; i++) {
+    const out = computeEngineTelemetry(sEv, 1 / 60, evHyper, {
+      v: (i / 90) * evHyper.top,
+      gas: true,
+      gearSelect: "D",
+    });
+    if (out.shiftEvent !== 0) evShifts++;
+    assert.equal(out.lopeDepth, 0, "EV hypercar has zero combustion cam lope");
+    assert.ok(out.whineHz > 300, "EV hypercar inverter whine actively tracks motor speed");
+  }
+  assert.equal(evShifts, 0, "Single-speed EV has zero combustion gear shift dips");
+
+  // Turbo BOV + rally pop + semi air-brake trigger tests
+  const s15 = CARS.find((c) => c.id === "drift_s15");
+  const stBov = createEngineState();
+  for (let i = 0; i < 45; i++) {
+    computeEngineTelemetry(stBov, 1 / 60, s15, { v: s15.top * 0.85, gas: true });
+  }
+  const liftOut = computeEngineTelemetry(stBov, 1 / 60, s15, {
+    v: s15.top * 0.85,
+    gas: false,
+  });
+  assert.equal(liftOut.triggerBov, true, "Silvia S15 triggers turbo BOV flutter on throttle lift-off");
+  assert.equal(liftOut.triggerPop, true, "Silvia S15 triggers overrun exhaust crackle on lift-off");
+
+  const semi = CARS.find((c) => c.id === "semi");
+  const stSemi = createEngineState();
+  const airOut = computeEngineTelemetry(stSemi, 1 / 60, semi, {
+    v: 6.5,
+    gas: false,
+    braking: true,
+  });
+  assert.equal(airOut.triggerAirBrake, true, "Atlas V8 Semi triggers pneumatic air brake release when braking at speed");
+
+  // Drive.engineGas distinguishes forward braking from acceleration & neutral revving
+  const parkC = courses[0];
+  const dSim = new Drive(parkC, v10, () => {}, { simGear: true });
+  dSim.setGear("N");
+  dSim.step(dt, { up: true });
+  assert.equal(dSim.engineGas, true, "Neutral free-revving engages engineGas");
+  assert.ok(Math.abs(dSim.v) < 0.05, "Neutral free-revving does not move the car");
+
+  dSim.setGear("D");
+  for (let i = 0; i < 40; i++) dSim.step(dt, { up: true });
+  assert.equal(dSim.engineGas, true, "Forward throttle engages engineGas");
+  dSim.step(dt, { down: true });
+  assert.equal(dSim.braking, true, "Pressing down while moving forward engages braking");
+  assert.equal(dSim.engineGas, false, "Braking while moving forward must NOT falsely rev engineGas");
+
+  const dragC = makeDragCourse("clear", v10.top);
+  const dDrag = new Drive(dragC, v10);
+  assert.ok(dDrag.countdown > 0, "Drag course starts with launch countdown");
+  dDrag.step(dt, { up: true });
+  assert.equal(dDrag.engineGas, true, "Launch control revving during Drag countdown engages engineGas");
+
+  // Upgraded engine sharpens profile while remaining distinct
+  const tunedV10 = effectiveCar(v10, { engine: 3, brake: 0, tire: 0, tech: 0 });
+  assert.ok(
+    resolveEngineProfile(tunedV10).redlineHz > resolveEngineProfile(v10).redlineHz,
+    "Engine upgrade increases redline acoustic pitch ceiling",
+  );
+}
+
+// K) 5 Elevated Distinct NFS Tracks, 2.65x Speeds, Price-Speed Scaling, Nitro+Left & Smooth Steering
+{
+  assert.equal(RACE_TRACKS.length, 5, "Exactly 5 progressive race tracks exist");
+  const trackAspects = new Set();
+  for (let i = 0; i < RACE_TRACKS.length; i++) {
+    const tr = RACE_TRACKS[i];
+    if (i > 0) {
+      assert.ok(
+        tr.lengthM > RACE_TRACKS[i - 1].lengthM,
+        `Track ${i + 1} (${tr.lengthM}m) must be longer than Track ${i} (${RACE_TRACKS[i - 1].lengthM}m)`,
+      );
+      assert.ok(
+        tr.maxY > RACE_TRACKS[i - 1].maxY,
+        `Track ${i + 1} elevation (${tr.maxY}m) must exceed Track ${i} (${RACE_TRACKS[i - 1].maxY}m)`,
+      );
+    }
+    const xs = tr.pts.map((p) => p.x);
+    const zs = tr.pts.map((p) => p.z);
+    const spanX = Math.max(...xs) - Math.min(...xs);
+    const spanZ = Math.max(...zs) - Math.min(...zs);
+    trackAspects.add(`${tr.biome}:${Math.round((spanX / Math.max(1, spanZ)) * 10)}`);
+  }
+  assert.ok(RACE_TRACKS[0].maxY >= 3.0, `Track 1 Coastal Sprint includes coastal rise >= 3m (got ${RACE_TRACKS[0].maxY}m)`);
+  assert.ok(RACE_TRACKS[4].maxY >= 16.0, `Track 5 Apex GP includes high >= 16m elevation climbs (got ${RACE_TRACKS[4].maxY}m)`);
+  assert.equal(trackAspects.size, 5, "Each of the 5 race circuits has a distinct biome & bounding silhouette");
+
+  const gtCar = CARS.find((c) => c.id === "gt");
+  const voltCar = CARS.find((c) => c.id === "volt");
+  const trackCoupe = CARS.find((c) => c.id === "coupe_track");
+  const hyperCar = CARS.find((c) => c.id === "fantom_apex");
+  assert.ok(
+    hyperCar.price > trackCoupe.price &&
+      trackCoupe.price > voltCar.price &&
+      hyperCar.top > trackCoupe.top &&
+      trackCoupe.top > voltCar.top,
+    "Higher-priced sport/racing cars scale monotonically in top speed",
+  );
+
+  const hillCourse = makeRaceCourse("clear", 2, "canyon_climb", gtCar);
+  assert.ok(hillCourse.race?.compiled && typeof hillCourse.terrainAt === "function");
+
+  // Hill terrain elevation query fidelity
+  const highPt = hillCourse.race.loop.reduce((best, p) => (p.y > best.y ? p : best), hillCourse.race.loop[0]);
+  assert.ok(highPt.y >= 11.5, `Canyon Climb has smooth mountain pass >= 11.5m (got ${highPt.y.toFixed(2)})`);
+  const onRoadQ = hillCourse.terrainAt(highPt.x, highPt.z);
+  assert.ok(Math.abs(onRoadQ.y - highPt.y) < 0.25 && onRoadQ.onAsphalt, "On-track terrain query matches spline elevation");
+  const farOffX = highPt.x + Math.cos(highPt.h) * 28;
+  const farOffZ = highPt.z - Math.sin(highPt.h) * 28;
+  const offRoadQ = hillCourse.terrainAt(farOffX, farOffZ);
+  assert.ok(offRoadQ.y < 0.05 && !offRoadQ.onAsphalt, "Terrain outside embankment settles smoothly to ground level");
+
+  // Smooth steering progression test (both Park and Race avoid instant snap-steer)
+  const parkCourse = courses[0];
+  const parkSmooth = new Drive(parkCourse, gtCar);
+  for (let i = 0; i < 6; i++) parkSmooth.step(dt, { up: true, left: true });
+  assert.ok(
+    Math.abs(parkSmooth.steering) > 0.02 && Math.abs(parkSmooth.steering) < gtCar.steer * 0.55,
+    `Park steering ramps smoothly instead of snapping instantly (got ${parkSmooth.steering.toFixed(3)} / ${gtCar.steer})`,
+  );
+
+  // Physical AI racers: countdown hold, green-light launch, hill climbing, barrier containment & overtaking
+  let nitroSfxCount = 0;
+  const rd = new Drive(hillCourse, gtCar, (t, e) => {
+    if (t === "sfx" && e.kind === "nitro") nitroSfxCount++;
+  });
+  assert.equal(rd.nitro, 0.45, "Race starts with 45% initial Nitro tank");
+  assert.equal(rd.traffic.length, 3, "Race spawns 3 physical AI racers");
+
+  // Step past 3.0s launch countdown + 5s idle on grid without input -> AI passes cleanly and race stays alive
+  for (let i = 0; i < 90 * 8.0; i++) rd.step(dt, {});
+  assert.equal(rd.countdown, 0, "Race countdown completes cleanly");
+  assert.equal(rd.status, "run", "Standing idle at green light must never terminate race");
+  assert.ok(rd.health >= 1, "Race health remains >= 1 (arcade racing non-fatal)");
+
+  // Run AI racers for 10 seconds with physical steering, corner braking & overtaking
+  const initialHeadings = rd.traffic.map((r) => r.h);
+  for (let i = 0; i < 90 * 10; i++) rd.step(dt, { up: true });
+  rd.traffic.forEach((r, idx) => {
+    assert.ok(r.lapDist > 100, `AI racer ${r.name} physically advances along circuit at 2.65x pace (lapDist=${r.lapDist.toFixed(1)})`);
+    assert.notEqual(
+      Number(r.h.toFixed(2)),
+      Number(initialHeadings[idx].toFixed(2)),
+      `AI racer ${r.name} actively steers heading around corners`,
+    );
+    const q = hillCourse.terrainAt(r.x, r.z);
+    assert.ok(q.absLat <= hillCourse.race.barrierR + 0.6, `AI racer ${r.name} remains inside Armco barriers`);
+  });
+
+  // Also verify Apex GP (+18m viaduct & climbs) AI runs cleanly for 16s without getting stuck
+  const apexCourse = makeRaceCourse("clear", 4, "apex_gp", hyperCar);
+  const ad = new Drive(apexCourse, hyperCar);
+  for (let i = 0; i < 90 * 3.1; i++) ad.step(dt, {});
+  for (let i = 0; i < 90 * 16.0; i++) ad.step(dt, { up: true });
+  ad.traffic.forEach((r) => {
+    assert.ok(r.lapDist > 160, `Apex GP AI racer ${r.name} climbs +18m circuit cleanly (lapDist=${r.lapDist.toFixed(1)})`);
+    const q = apexCourse.terrainAt(r.x, r.z);
+    assert.ok(q.absLat <= apexCourse.race.barrierR + 0.7, `Apex GP AI racer ${r.name} stays inside barriers`);
+  });
+
+  // Anti-stuck recovery: (1) pin AI nose-first into outer wall -> deflects cleanly back onto asphalt
+  const pinned = rd.traffic[1];
+  const pinQ = hillCourse.race.compiled.sampleAtS(pinned.splineS);
+  const wallLat = hillCourse.race.barrierR - pinned.width * 0.56;
+  pinned.x = pinQ.x + Math.cos(pinQ.h) * wallLat;
+  pinned.z = pinQ.z - Math.sin(pinQ.h) * wallLat;
+  pinned.h = pinQ.h + Math.PI * 0.5;
+  pinned.vx = 0;
+  pinned.vz = 0;
+  pinned.v = 0;
+  pinned.stuckTimer = 0;
+  pinned.recoverTimer = 0;
+  const distAtPin = pinned.lapDist;
+  for (let i = 0; i < 90 * 4.0; i++) rd.step(dt, {});
+  assert.ok(
+    pinned.v > 8.0 && pinned.lapDist > distAtPin + 25,
+    `Wall-pinned AI escapes & rejoins race at speed (v=${pinned.v.toFixed(1)}, dS=${(pinned.lapDist - distAtPin).toFixed(1)})`,
+  );
+
+  // (2) Simulate boxed-in stall (stuckTimer reaches threshold) -> triggers reverse unstick maneuver & recovers
+  pinned.stuckTimer = 0.96;
+  pinned.v = 0;
+  pinned.vx = 0;
+  pinned.vz = 0;
+  let sawReverseUnstick = false;
+  for (let i = 0; i < 90 * 2.5; i++) {
+    rd.step(dt, {});
+    if (pinned.v < -1.0) sawReverseUnstick = true;
+  }
+  assert.ok(sawReverseUnstick, "Stalled AI racer triggers physical reverse recovery maneuver");
+  assert.ok(pinned.v > 4.0, `Reverse-recovered AI accelerates back to racing pace (v=${pinned.v.toFixed(1)})`);
+
+  // Place player stationary directly on the AI racer's intended racing line ahead -> verify dynamic overtake steering
+  const chaser = rd.traffic[0];
+  const chQ = hillCourse.terrainAt(chaser.x, chaser.z);
+  const blockLat = chaser.desiredLat;
+  const aheadPt = hillCourse.race.compiled.sampleAtS(chQ.s + 11);
+  rd.x = aheadPt.x + Math.cos(aheadPt.h) * blockLat;
+  rd.z = aheadPt.z - Math.sin(aheadPt.h) * blockLat;
+  rd.y = aheadPt.y;
+  rd.h = aheadPt.h;
+  rd.splineIdx = -1;
+  rd.v = 0;
+  rd.vx = 0;
+  rd.vz = 0;
+  const latBefore = chaser.desiredLat;
+  for (let i = 0; i < 60; i++) rd.step(dt, {});
+  assert.notEqual(
+    Number(chaser.desiredLat.toFixed(2)),
+    Number(latBefore.toFixed(2)),
+    "AI racer shifts racing line dynamically to overtake stationary blocker ahead",
+  );
+
+  // Clean launch for 2.65x forward speed + Nitro boost + Nitro+Left steering + price-to-speed on Apex GP 216m DRS straight
+  const sprintCourse = makeRaceCourse("night", 1, "apex_gp", gtCar);
+  let sprintNitroSfx = 0;
+  const nd2 = new Drive(sprintCourse, gtCar, (t, e) => {
+    if (t === "sfx" && e.kind === "nitro") sprintNitroSfx++;
+  });
+  for (let i = 0; i < 90 * 3.1; i++) nd2.step(dt, {});
+  for (let i = 0; i < 90 * 4.2; i++) nd2.step(dt, { up: true });
+  assert.ok(
+    nd2.v > gtCar.top * 2.45,
+    `Race forward reaches ~2.65x base top speed (${nd2.v.toFixed(1)} vs ${(gtCar.top * 2.65).toFixed(1)})`,
+  );
+
+  // Price-to-speed in Race mode: Fantom Apex significantly faster than entry Volt RS
+  const ndVolt = new Drive(sprintCourse, voltCar);
+  const ndHyper = new Drive(sprintCourse, hyperCar);
+  for (let i = 0; i < 90 * 3.1; i++) {
+    ndVolt.step(dt, {});
+    ndHyper.step(dt, {});
+  }
+  for (let i = 0; i < 90 * 4.2; i++) {
+    ndVolt.step(dt, { up: true });
+    ndHyper.step(dt, { up: true });
+  }
+  assert.ok(
+    ndHyper.v > ndVolt.v + 9.0,
+    `Expensive hypercar (${ndHyper.v.toFixed(1)} m/s) clearly outruns entry car (${ndVolt.v.toFixed(1)} m/s) in Race mode`,
+  );
+
+  // Ignite Nitro straight first (> 3.15x base top speed), then hold LEFT + NITRO + GAS cleanly
+  const nitroBeforeBoost = nd2.nitro;
+  let peakNitroV = nd2.v;
+  for (let i = 0; i < 90 * 0.8; i++) {
+    nd2.step(dt, { up: true, nitro: true });
+    if (nd2.v > peakNitroV) peakNitroV = nd2.v;
+  }
+  const hBeforeNitroLeft = nd2.h;
+  for (let i = 0; i < 90 * 0.55; i++) nd2.step(dt, { up: true, nitro: true, left: true });
+  assert.equal(nd2.nitroActive, true, "Holding nitro + left + gas engages active boost");
+  assert.ok(sprintNitroSfx >= 1, "Engaging nitro triggers afterburner SFX once");
+  assert.ok(nd2.nitro < nitroBeforeBoost, "Active nitro drains tank smoothly");
+  assert.ok(peakNitroV > gtCar.top * 3.1, `Nitro exceeds 3.1x base top speed (${peakNitroV.toFixed(1)} vs ${(gtCar.top * 3.1).toFixed(1)})`);
+  assert.ok(nd2.h > hBeforeNitroLeft + 0.18, `Car turns LEFT smoothly while Nitro is active (dH=${(nd2.h - hBeforeNitroLeft).toFixed(2)})`);
+
+  // KeyX instant toggle ON -> release X -> W+A steers left cleanly while latched -> 2nd KeyX press turns OFF
+  const ndTap = new Drive(sprintCourse, gtCar);
+  for (let i = 0; i < 90 * 3.1; i++) ndTap.step(dt, {});
+  for (let i = 0; i < 90 * 1.6; i++) ndTap.step(dt, { up: true });
+  const hTapStart = ndTap.h;
+  for (let i = 0; i < 5; i++) ndTap.step(dt, { up: true, nitroToggleKey: true }); // tap X ON
+  for (let i = 0; i < 55; i++) ndTap.step(dt, { up: true, left: true }); // release X & steer W+A freely
+  assert.equal(ndTap.nitroLatched, true, "Tapping KeyX toggles Nitro latch ON immediately");
+  assert.equal(ndTap.nitroActive, true, "Nitro stays active hands-free so W+A steers left cleanly on 2KRO keyboards");
+  assert.ok(ndTap.h > hTapStart + 0.18, "Car steers left cleanly during toggled Nitro burst");
+  ndTap.step(dt, { up: true, nitroToggleKey: true }); // 2nd tap X toggles OFF
+  assert.equal(ndTap.nitroLatched, false, "Second tap on KeyX toggles Nitro latch OFF");
+
+  // Hold SHIFT / E / Mouse nitroHold + W + A turns left cleanly & stops immediately on release
+  const hHoldStart = ndTap.h;
+  for (let i = 0; i < 30; i++) ndTap.step(dt, { up: true, left: true, nitroHold: true });
+  assert.equal(ndTap.nitroActive, true, "Holding SHIFT/Mouse nitroHold boosts while steering LEFT");
+  assert.ok(ndTap.h > hHoldStart + 0.08, "Heading steers LEFT cleanly while holding nitroHold");
+  ndTap.step(dt, { up: true, left: true });
+  assert.equal(ndTap.nitroActive, false, "Releasing nitroHold stops boost immediately");
+
+  // Drift-to-Nitro recharge: initiate sustained high-speed drift turn without nitro pressed
+  nd2.nitro = 0.25;
+  nd2.nitroActive = false;
+  nd2.nitroLatched = false;
+  for (let i = 0; i < 70; i++) nd2.step(dt, { up: true, left: true, brake: true });
+  assert.ok(nd2.nitro > 0.25, `Drifting recharges nitro tank (now ${(nd2.nitro * 100).toFixed(1)}%)`);
+
+  // Verify ~2.65x reverse speed in race mode on clear straightaway
+  const ndRev = new Drive(sprintCourse, gtCar);
+  for (let i = 0; i < 90 * 3.1; i++) ndRev.step(dt, {});
+  for (let i = 0; i < 90 * 2.6; i++) ndRev.step(dt, { up: true });
+  ndRev.v = 0;
+  ndRev.vx = 0;
+  ndRev.vz = 0;
+  let minRevV = 0;
+  for (let i = 0; i < 90 * 2.8; i++) {
+    ndRev.step(dt, { down: true });
+    if (ndRev.v < minRevV) minRevV = ndRev.v;
+  }
+  assert.ok(
+    minRevV < -gtCar.reverse * 2.45,
+    `Race reverse reaches ~2.65x base reverse speed (${minRevV.toFixed(1)} vs -${(gtCar.reverse * 2.65).toFixed(1)})`,
+  );
+
+  // Engine telemetry cleanly reflects active nitro pitch/whine boost
+  const sNitro = createEngineState();
+  const baseTel = computeEngineTelemetry(sNitro, 1 / 60, gtCar, {
+    v: gtCar.top * 0.85,
+    gas: true,
+    nitroActive: false,
+  });
+  const boostTel = computeEngineTelemetry(sNitro, 1 / 60, gtCar, {
+    v: gtCar.top * 0.85,
+    gas: true,
+    nitroActive: true,
+  });
+  assert.equal(boostTel.nitroActive, true);
+  assert.ok(
+    boostTel.cutoffHz > baseTel.cutoffHz && boostTel.whineGain > baseTel.whineGain,
+    "Nitro boosts engine filter cutoff & induction turbine gain",
+  );
+}
+
 console.log(
-  "✓ 540 classic runs, 54-car catalog, 120-course Park catalog (Dr. Driving & Dr. Parking), 6-mode Simulation Hub, tuning, weather, P/R/N/D, horn, trailers, valet/repair, editor & physics checks passed.",
+  "✓ 540 classic runs, 54-car catalog, 120-course Park catalog, 6-mode Hub, 5 elevated NFS race tracks, 2.65x speeds, Nitro+Left & smooth steering checks passed.",
 );
 
 

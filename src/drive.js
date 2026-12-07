@@ -1,4 +1,5 @@
 import { CARS, clamp } from "./course.js";
+import { initRaceRacerState, stepRaceAI } from "./race_ai.js";
 
 const approach = (a, b, d) => (a < b ? Math.min(b, a + d) : Math.max(b, a - d));
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -222,12 +223,24 @@ export class Drive {
     this.lastDir = 0;
     this.moved = false;
     this.braking = false;
+    this.engineGas = false;
     this.creepMode = false;
     this.driftIntensity = 0;
     this.slipAngle = 0;
     this.tireSqueal = 0;
     this.wheelsLocked = false;
     this.wheelSpin = 0;
+    this.nitro = this.mode === "race" ? 0.45 : 0;
+    this.nitroActive = false;
+    this.nitroGain = 0;
+    this.nitroLatched = false;
+    this._prevNitroBtn = false;
+    this._prevNitroToggle = false;
+    this._nitroPressDur = 0;
+    this._nitroXHoldDur = 0;
+    this._nitroXCancel = false;
+    this.splineIdx = -1;
+    this.raceProg = this.mode === "race" ? -5.2 : 0;
     this.wheelPhysics = [0, 1, 2, 3].map(() => ({
       x: 0,
       y: this.y,
@@ -320,6 +333,14 @@ export class Drive {
         length: 4.5,
         wheelR: 0.36,
       };
+      if (t.isRacer && course.race?.compiled) {
+        return initRaceRacerState(
+          t,
+          spec,
+          CAR_MASS[t.model] || 1550,
+          course.race.compiled,
+        );
+      }
       const pts = t.path;
       const segs = [];
       let total = 0;
@@ -495,13 +516,17 @@ export class Drive {
     // Simulation Hub mode states
     if (course.race) {
       const cps = course.race.checkpoints || [];
+      let ahead0 = 0;
+      for (const t of this.traffic) {
+        if (t.isRacer && (t.lapDist ?? 0) > this.raceProg) ahead0++;
+      }
       this.race = {
         totalLaps: course.race.totalLaps || 3,
         lap: 1,
         cpIndex: 0,
         checkpoints: cps.map((cp) => ({ ...cp })),
         loopLength: course.race.loopLength || 100,
-        rank: 1,
+        rank: 1 + ahead0,
         totalRacers: 1 + this.traffic.filter((t) => t.isRacer).length,
       };
     } else {
@@ -1034,11 +1059,15 @@ export class Drive {
   }
 
   syncTraffic(dt) {
+    if (this.race && this.course.race?.compiled) {
+      stepRaceAI(this.traffic, this, this.course, dt, this.weather);
+    }
     const accelRate = 4.6;
     const brakeRate = 9.5;
     const turnRate = 5.4;
 
     for (const t of this.traffic) {
+      if (t.isRacer && this.course.race?.compiled) continue;
       if (t.doneOnce) {
         t.v = approach(t.v, 0, brakeRate * dt);
         t.steer = approach(t.steer, 0, dt * 6);
@@ -1325,6 +1354,17 @@ export class Drive {
             onBump = true;
           }
         }
+      }
+    }
+
+    if (this.course.terrainAt) {
+      const tq = this.course.terrainAt(x, z);
+      if (tq && tq.y <= refY + 1.35 && tq.y > bestY) {
+        bestY = tq.y;
+        slopePitch = tq.slopePitch || 0;
+        onRamp = false;
+        onElevated = false;
+        onBump = false;
       }
     }
 
@@ -1627,7 +1667,7 @@ export class Drive {
       if (this.countdownGoTimer > 0) {
         this.countdownGoTimer = Math.max(0, this.countdownGoTimer - dt);
       }
-      if (keys.up || keys.down || this.moved) {
+      if (keys.up || keys.down || this.moved || this.mode === "race" || this.mode === "drag") {
         this.moved = true;
         this.time += dt;
       }
@@ -1784,6 +1824,72 @@ export class Drive {
     );
     const isCreep = Boolean(this.creepMode && car.creepGear);
     this.braking = brakeActive || Boolean(!this.noBrakes && axis && this.v * axis < -0.1);
+    const hasFuel = this.fuelMax === null || this.fuel > 0;
+    const nitroHoldBtn =
+      this.mode === "race" &&
+      Boolean(keys.nitroHold || (keys.nitro && keys.nitroToggleKey === undefined));
+    const nitroToggleBtn =
+      this.mode === "race" && Boolean(keys.nitroToggleKey);
+
+    if (nitroToggleBtn && !this._prevNitroToggle) {
+      if (this.nitroLatched) {
+        this.nitroLatched = false;
+        this._nitroXCancel = true;
+      } else if (this.nitro > 0.015) {
+        this.nitroLatched = true;
+        this._nitroXCancel = false;
+      }
+      this._nitroXHoldDur = 0;
+    } else if (nitroToggleBtn) {
+      this._nitroXHoldDur += dt;
+    } else if (this._prevNitroToggle) {
+      if (!this._nitroXCancel && this._nitroXHoldDur >= 0.48) {
+        this.nitroLatched = false;
+      }
+      this._nitroXCancel = false;
+    }
+    this._prevNitroToggle = nitroToggleBtn;
+
+    if (nitroHoldBtn && !this._prevNitroBtn) {
+      this._nitroPressDur = 0;
+    } else if (nitroHoldBtn) {
+      this._nitroPressDur += dt;
+    }
+    this._prevNitroBtn = nitroHoldBtn;
+
+    if (brakeActive || axis < 0 || !hasFuel || this.nitro <= 0.015 || this.mode !== "race") {
+      this.nitroLatched = false;
+    }
+    const nitroWant = nitroHoldBtn || nitroToggleBtn || this.nitroLatched;
+    const nitroReq =
+      this.mode === "race" &&
+      nitroWant &&
+      this.countdown <= 0 &&
+      !lockedByElevator &&
+      !parkLock &&
+      !brakeActive &&
+      axis >= 0 &&
+      hasFuel &&
+      this.nitro > 0.015;
+    if (nitroReq && !this.nitroActive) {
+      this.onEvent("sfx", { kind: "nitro" });
+    }
+    this.nitroActive = nitroReq;
+    if (this.nitroActive) {
+      this.nitro = Math.max(0, this.nitro - 0.23 * dt);
+      if (axis === 0) axis = 1;
+    }
+    this.engineGas =
+      hasFuel &&
+      Boolean(
+        (!parkLock &&
+          !brakeActive &&
+          !this.braking &&
+          (axis !== 0 || this.nitroActive) &&
+          !(this.noBrakes && this.v * axis < -0.35)) ||
+          (this.countdown > 0 && keys.up) ||
+          (this.simGear && this.gearSelect === "N" && keys.up),
+      );
     let wheelSpin = 0;
     let tireLocked = false;
     let isDrifting = false;
@@ -1796,8 +1902,16 @@ export class Drive {
       let vLong = this.vx * fx0 + this.vz * fz0;
       let vLat = this.vx * rx0 + this.vz * rz0;
 
-      const maxFwdSpeed = isCreep ? Math.min(car.top, 2.5) : car.top;
-      const maxRevSpeed = isCreep ? Math.min(car.reverse, 1.8) : car.reverse;
+      const isRaceMode = this.mode === "race";
+      const raceSpeedMult = isRaceMode ? 2.65 : 1.0;
+      const raceAccelMult = isRaceMode ? 1.95 : 1.0;
+      const raceBrakeMult = isRaceMode ? 1.7 : 1.0;
+      const effectiveTop = car.top * raceSpeedMult;
+      const effectiveRev = car.reverse * raceSpeedMult;
+      const maxFwdSpeed =
+        (isCreep ? Math.min(effectiveTop, 2.5) : effectiveTop) *
+        (this.nitroActive ? 1.34 : 1.0);
+      const maxRevSpeed = isCreep ? Math.min(effectiveRev, 1.8) : effectiveRev;
       const hardBraking =
         !this.noBrakes &&
         !this.airborne &&
@@ -1811,7 +1925,7 @@ export class Drive {
 
       if (!this.airborne) {
         if (brakeActive) {
-          const brakeMult = parkLock ? 1.85 : tireLocked ? 1.18 : 1.55;
+          const brakeMult = (parkLock ? 1.85 : tireLocked ? 1.18 : 1.55) * raceBrakeMult;
           vLong = approach(
             vLong,
             0,
@@ -1820,17 +1934,25 @@ export class Drive {
         } else if (axis && !(this.noBrakes && vLong * axis < -0.35)) {
           const brakingOpp = vLong * axis < 0;
           const accelScale =
-            (isCreep ? 0.52 : 1) * (onIce ? 0.78 : 1) * (isRain ? 0.92 : 1) * (onOil ? 0.65 : 1);
+            raceAccelMult *
+            (isCreep ? 0.52 : 1) *
+            (onIce ? 0.78 : 1) *
+            (isRain ? 0.92 : 1) *
+            (onOil ? 0.65 : 1) *
+            (this.nitroActive ? 1.9 : 1);
           const rate = brakingOpp
-            ? car.brake * (tireLocked ? 0.78 : 1) * weatherBrake * (onIce ? 0.58 : 1)
+            ? car.brake * raceBrakeMult * (tireLocked ? 0.78 : 1) * weatherBrake * (onIce ? 0.58 : 1)
             : axis > 0
               ? car.accel * accelScale
-              : car.accel * 0.77 * accelScale;
+              : car.accel * 0.85 * accelScale;
           vLong = approach(
             vLong,
             axis > 0 ? maxFwdSpeed : -maxRevSpeed,
             rate * dt,
           );
+          if (this.course.terrainAt && !brakingOpp) {
+            vLong += Math.sin(this.slopePitch) * 3.2 * dt;
+          }
           if (this.fuelMax !== null && !brakingOpp && this.moved) {
             const drainRate = this.course.fuelDrainRate || 14;
             this.fuel = Math.max(
@@ -1868,19 +1990,21 @@ export class Drive {
         vLong *= Math.exp(-0.18 * dt);
       }
 
-      const baseSteerSpd = car.steerSpeed || 2.85;
+      // Smooth progressive power-steering slew & high-speed attenuation globally
+      const baseSteerSpd = clamp((car.steerSpeed || 2.85) * 0.66, 1.55, 3.25);
       const steerRate =
         dt *
-        (wheel ? baseSteerSpd : baseSteerSpd * 1.26) *
-        (isCreep ? 1.15 : 1) *
+        (wheel ? baseSteerSpd : baseSteerSpd * 1.22) *
+        (isCreep ? 1.08 : 1) *
         (onIce ? 0.8 : 1);
-      const speedSteerRatio = clamp(Math.abs(vLong) / Math.max(4, car.top), 0, 1);
+      const speedSteerRatio = clamp(Math.abs(vLong) / Math.max(4, effectiveTop), 0, 1);
+      const highSpdDamp = isRaceMode
+        ? 1 - 0.44 * Math.pow(speedSteerRatio, 0.85)
+        : 1 - 0.3 * Math.pow(speedSteerRatio, 0.85);
       const lockSteerPenalty = tireLocked && Math.abs(vLong) > 2.2 ? 0.45 : 1;
-      this.steering = approach(
-        this.steering,
-        wheel * car.steer * (1 - 0.23 * speedSteerRatio) * lockSteerPenalty,
-        steerRate,
-      );
+      const targetSteer = wheel * car.steer * highSpdDamp * lockSteerPenalty;
+      const expStep = (targetSteer - this.steering) * (1 - Math.exp(-dt * (wheel ? 7.2 : 9.0)));
+      this.steering += clamp(expStep, -steerRate, steerRate);
 
       let dH = this.airborne
         ? 0
@@ -1890,12 +2014,13 @@ export class Drive {
 
       const isHandbrakeDrift =
         !this.airborne && keys.brake && Math.abs(vLong) > 2.35;
-      if (!this.airborne && Math.abs(vLong) > 2.6 && wheel !== 0) {
+      const steerNorm = clamp(this.steering / Math.max(0.22, car.steer), -1, 1);
+      if (!this.airborne && Math.abs(vLong) > 2.6 && Math.abs(steerNorm) > 0.06) {
         if (isHandbrakeDrift) {
-          dH += wheel * Math.sign(vLong) * 0.85 * dt;
+          dH += steerNorm * Math.sign(vLong) * 0.74 * dt;
           isDrifting = true;
         } else if (Math.abs(vLat) > 0.95 * effectiveGrip) {
-          dH += wheel * Math.sign(vLong) * 0.26 * (1 / Math.max(0.65, carGrip)) * dt;
+          dH += steerNorm * Math.sign(vLong) * 0.22 * (1 / Math.max(0.65, carGrip)) * dt;
           isDrifting = true;
         }
       }
@@ -1916,13 +2041,20 @@ export class Drive {
         let latGrip = 17.5 * effectiveGrip;
         if (onOil) latGrip = 1.65;
         else if (onIce) latGrip = 2.65 * clamp(carGrip, 0.7, 1.2);
-        else if (isHandbrakeDrift) latGrip = 3.1 * clamp(carGrip, 0.65, 1.15);
+        else if (isHandbrakeDrift) latGrip = 3.25 * clamp(carGrip, 0.65, 1.15);
         else if (tireLocked) latGrip = 8.2 * clamp(carGrip, 0.6, 1.1);
         else if (slipTrigger) {
-          latGrip = 7.4 * clamp(carGrip, 0.65, 1.25);
+          latGrip = 7.8 * clamp(carGrip, 0.65, 1.25);
           isDrifting = true;
         }
         vLat *= Math.exp(-latGrip * dt);
+        if (this.course.race?.compiled) {
+          const tq = this.course.race.compiled.queryXZ(this.x, this.z, this.splineIdx);
+          this.splineIdx = tq.idx;
+          if (!tq.onAsphalt && !tq.onShoulder) {
+            vLong *= Math.exp(-1.1 * dt);
+          }
+        }
       }
 
       this.vx = fx1 * vLong + rx1 * vLat;
@@ -1959,11 +2091,25 @@ export class Drive {
       this.tireSqueal = this.airborne
         ? 0
         : clamp((this.driftIntensity - 0.16) * 1.35, 0, 1);
+      if (
+        this.mode === "race" &&
+        !this.airborne &&
+        !this.nitroActive &&
+        this.driftIntensity > 0.3 &&
+        Math.abs(this.v) > 3.2
+      ) {
+        this.nitro = Math.min(1, this.nitro + 0.34 * this.driftIntensity * dt);
+        this.nitroGain = 0.32;
+      } else {
+        this.nitroGain = Math.max(0, (this.nitroGain || 0) - dt);
+      }
     } else {
       this.driftIntensity = 0;
       this.tireSqueal = 0;
       this.wheelsLocked = false;
       this.wheelSpin = 0;
+      this.nitroActive = false;
+      this.nitroGain = 0;
     }
 
     // 4. Conveyors & Turntables
@@ -2102,12 +2248,13 @@ export class Drive {
         this.vy = 0;
         this.airborne = false;
         if (this.cooldown <= 0) {
-          this.health = this.isEndless ? Math.max(1, this.health - 1) : this.health - 1;
+          const nonFatal = this.isEndless || this.mode === "race";
+          this.health = nonFatal ? Math.max(1, this.health - 1) : this.health - 1;
           this.cooldown = 1.2;
           this.onEvent("hit", { id: "water" });
-          if (!this.isEndless && this.health <= 0) {
+          if (!nonFatal && this.health <= 0) {
             this.status = "lost";
-            this.onEvent("finish", { win: false, stars: 0, reward: 15 });
+            this.onEvent("finish", { win: false, stars: 0, reward: 15, mode: this.mode });
             return;
           }
         }
@@ -2452,6 +2599,24 @@ export class Drive {
       resolveStaticHit("wall", { nx: 0, nz: 1, depth: b.minZ - minCz }, 0.22);
     if (maxCz > b.maxZ)
       resolveStaticHit("wall", { nx: 0, nz: -1, depth: maxCz - b.maxZ }, 0.22);
+    if (this.course.race?.compiled) {
+      const rCur = this.course.race.compiled.queryXZ(this.x, this.z, this.splineIdx);
+      this.splineIdx = rCur.idx;
+      const maxLat = (this.course.race.barrierR || 11.4) - car.width * 0.52;
+      if (Math.abs(rCur.lat) > maxLat) {
+        const sign = Math.sign(rCur.lat);
+        resolveStaticHit(
+          "barrier",
+          {
+            nx: -Math.cos(rCur.h) * sign,
+            nz: Math.sin(rCur.h) * sign,
+            depth: Math.abs(rCur.lat) - maxLat,
+          },
+          0.24,
+          0.92,
+        );
+      }
+    }
 
     // Static obstacles
     for (let idx = 0; idx < (this.course.obstacles || []).length; idx++) {
@@ -2644,8 +2809,9 @@ export class Drive {
     }
 
     // Moving traffic vehicles: real car-to-car impulse collision + 3-second stop & retry
-    if (this.y < 1.2) {
+    if (this.y < 1.2 || this.course.race?.compiled) {
       for (const t of this.traffic) {
+        if (Math.abs(this.y - (t.y || 0)) > 1.8) continue;
         if (Math.hypot(this.x - t.x, this.z - t.z) > 6.8) continue;
         const mtv = obbMTV(
           this.x,
@@ -2664,8 +2830,8 @@ export class Drive {
         const id = `tr_${t.id}`;
         now.add(id);
 
-        const tvx = Math.sin(t.h) * t.v,
-          tvz = Math.cos(t.h) * t.v;
+        const tvx = t.vx ?? Math.sin(t.h) * t.v,
+          tvz = t.vz ?? Math.cos(t.h) * t.v;
         const relVn = (this.vx - tvx) * mtv.nx + (this.vz - tvz) * mtv.nz;
         const impactMag = Math.max(
           Math.abs(relVn),
@@ -2698,10 +2864,24 @@ export class Drive {
           this.vz += mtv.nz * 0.4;
         }
 
-        // Traffic vehicle stops immediately on impact and waits before retrying
-        t.v = 0;
-        t.blockedTimer = t.isRacer ? 0.5 : 3.0;
-        t.pitch = 0.04;
+        // Physical wheel-to-wheel rub for racing AI vs stop-and-wait for street traffic
+        if (t.isRacer && this.course.race?.compiled) {
+          const tShare = clamp((this.mass * 1.05) / (this.mass + t.mass), 0.25, 0.85);
+          t.x -= mtv.nx * mtv.depth * 0.45;
+          t.z -= mtv.nz * mtv.depth * 0.45;
+          if (relVn < 0) {
+            const jT = -(1 + 0.34) * relVn * tShare;
+            t.vx = tvx - jT * mtv.nx;
+            t.vz = tvz - jT * mtv.nz;
+            t.v = t.vx * Math.sin(t.h) + t.vz * Math.cos(t.h);
+          }
+          t.blockedTimer = 0.06;
+          t.pitch = 0.03;
+        } else {
+          t.v = 0;
+          t.blockedTimer = t.isRacer ? 0.5 : 3.0;
+          t.pitch = 0.04;
+        }
 
         if (impactMag > maxImpactSpeed) {
           maxImpactSpeed = impactMag;
@@ -2813,11 +2993,12 @@ export class Drive {
 
     const impactDmgThreshold = this.mode === "park" ? 0.35 : 2.8;
     if (hit !== null && !this.contacts.has(hit) && this.cooldown <= 0 && maxImpactSpeed > impactDmgThreshold) {
-      this.health = this.isEndless ? Math.max(1, this.health - 1) : this.health - 1;
+      const nonFatal = this.isEndless || this.mode === "race";
+      this.health = nonFatal ? Math.max(1, this.health - 1) : this.health - 1;
       this.cooldown = 1.25;
       this.hits.set(hit, this.time);
       this.onEvent("hit", { id: hit });
-      if (!this.isEndless && this.health <= 0) {
+      if (!nonFatal && this.health <= 0) {
         this.status = "lost";
         this.onEvent("finish", {
           win: false,
@@ -3202,14 +3383,32 @@ export class Drive {
       }
       const nextCp = r.checkpoints[r.cpIndex];
       const segSpan = r.loopLength / Math.max(1, r.checkpoints.length);
-      const dNext = Math.hypot(this.x - nextCp.x, this.z - nextCp.z);
-      const playerProg =
-        (r.lap - 1) * r.loopLength +
-        r.cpIndex * segSpan +
-        (1 - clamp(dNext / Math.max(10, segSpan), 0, 1)) * segSpan * 0.92;
+      let playerProg;
+      if (this.course.race?.compiled) {
+        const curS = this.course.race.compiled.queryXZ(this.x, this.z, this.splineIdx);
+        this.splineIdx = curS.idx;
+        let lapFracS = curS.s;
+        if (r.lap === 1 && r.cpIndex === 0 && curS.s > r.loopLength * 0.72) {
+          lapFracS = curS.s - r.loopLength;
+        } else if (
+          r.cpIndex >= r.checkpoints.length - 1 &&
+          curS.s < r.loopLength * 0.15
+        ) {
+          lapFracS = r.loopLength + curS.s;
+        }
+        playerProg = (r.lap - 1) * r.loopLength + lapFracS;
+        this.raceProg = playerProg;
+      } else {
+        const dNext = Math.hypot(this.x - nextCp.x, this.z - nextCp.z);
+        playerProg =
+          (r.lap - 1) * r.loopLength +
+          r.cpIndex * segSpan +
+          (1 - clamp(dNext / Math.max(10, segSpan), 0, 1)) * segSpan * 0.92;
+        this.raceProg = playerProg;
+      }
       let ahead = 0;
       for (const t of this.traffic) {
-        if (t.isRacer && (t.lapDist || 0) > playerProg) ahead++;
+        if (t.isRacer && (t.lapDist ?? 0) > playerProg) ahead++;
       }
       r.rank = 1 + ahead;
       return;
