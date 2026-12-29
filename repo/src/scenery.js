@@ -2554,8 +2554,8 @@ export class View3D {
       const lookPt = drive.worldPoint(drive.steering * 1.4, 22);
       const hoodY = drive.y + carH * 0.88 + (drive.suspY || 0) * 0.5;
       const goalHoodFov = 66 + (drive.nitroActive ? 8 : 0);
-      this.hoodCam.fov += (goalHoodFov - this.hoodCam.fov) * (1 - Math.exp(-dt * 8));
-      this.hoodCam.aspect = asp;
+      this._hoodFov = (this._hoodFov || 66) + (goalHoodFov - (this._hoodFov || 66)) * (1 - Math.exp(-dt * 8));
+      this.framePerspective(this.hoodCam, this._hoodFov);
       this.hoodCam.updateProjectionMatrix();
       this.hoodCam.position.set(camPt.x, hoodY, camPt.z);
       this.hoodCam.lookAt(lookPt.x, drive.y + 0.55 - (drive.slopePitch || 0) * 9, lookPt.z);
@@ -2596,18 +2596,18 @@ export class View3D {
       if (snapCam) {
         this._camPos.copy(this._camGoalPos);
         this._camLook.copy(this._camGoalLook);
-        this.perspCam.fov = targetFov;
+        this._fov = targetFov;
       } else {
         this._camPos.lerp(this._camGoalPos, fPos);
         this._camLook.lerp(this._camGoalLook, fLook);
-        this.perspCam.fov += (targetFov - this.perspCam.fov) * fPos;
+        this._fov += (targetFov - this._fov) * fPos;
       }
       this._camSettling =
         !snapCam &&
         (this._camPos.distanceToSquared(this._camGoalPos) > 0.0005 ||
           this._camLook.distanceToSquared(this._camGoalLook) > 0.0005);
 
-      this.perspCam.aspect = asp;
+      this.framePerspective(this.perspCam, this._fov);
       this.perspCam.updateProjectionMatrix();
       this.perspCam.position.copy(this._camPos);
       this.perspCam.position.x += Math.sin(this.clock * 73) * this.shake * 0.14;
@@ -2618,35 +2618,13 @@ export class View3D {
     }
 
     // Mode 0 (İzometrik Takip) & Mode 1 (Geniş Kuşbakışı)
-    let b = this.course.box,
-      g = this.course.goal;
-    const isHubMode = Boolean(this.course.mode && this.course.mode !== "park");
-    let tx = isHubMode
-        ? drive.x + Math.sin(drive.h) * 3.8
-        : drive.x + clamp((g.x - drive.x) * 0.26, -3.95, 3.95),
-      tz = isHubMode
-        ? drive.z + Math.cos(drive.h) * 3.8
-        : drive.z + clamp((g.z - drive.z) * 0.26, -3.95, 3.95),
-      ty = drive.y * 0.85;
-    let targetSpan = asp > 1.2 ? (isHubMode ? 22.0 : 18.4) : Math.max(22.7, 16 / asp);
-    if (mode === 1) {
-      tx = (b.minX + b.maxX) / 2;
-      tz = (b.minZ + b.maxZ) / 2;
-      ty = 0;
-      let w = b.maxX - b.minX + 1.9,
-        h = b.maxZ - b.minZ + 1.9;
-      targetSpan =
-        Math.max(
-          (w * 0.827 + h * 0.561) / asp,
-          (w * 0.561 + h * 0.827) * 0.777,
-        ) * 1.09;
-    }
+    // Mode 0 (İzometrik Takip) & Mode 1 (Geniş Kuşbakışı): frame car + target in the free screen area.
+    const goalSpan = this.frameAction(drive, mode, carLen);
     let f = snapCam ? 1 : 1 - Math.exp(-dt * 4.8);
-    this._camGoalLook.set(tx, ty, tz);
-    this.look.lerp(this._camGoalLook, f);
+        this.look.lerp(this._camGoalLook, f);
     this.span =
-      (this.span || targetSpan) + (targetSpan - (this.span || targetSpan)) * f;
-    this._camSettling = !snapCam && (this.look.distanceToSquared(this._camGoalLook) > 0.0005 || Math.abs(this.span - targetSpan) > 0.01);
+      (this.span || goalSpan) + (goalSpan - (this.span || goalSpan)) * f;
+    this._camSettling = !snapCam && (this.look.distanceToSquared(this._camGoalLook) > 0.0005 || Math.abs(this.span - goalSpan) > 0.01);
     const s = this.span / 2;
     this.cam.left = -s * asp;
     this.cam.right = s * asp;
@@ -2658,6 +2636,81 @@ export class View3D {
     this.cam.lookAt(this.look);
     this.cam.updateMatrixWorld();
     this.r.render(this.scene, this.cam);
+  }
+  /** Sets the camera goal for the two high views and returns the vertical span in world units.
+   *  `insets` are the screen pixels covered by controls: {l, r, t, b}. */
+  frameAction(drive, mode, carLen) {
+    const W = this.width,
+      H = this.height,
+      ins = this.insets || { l: 0, r: 0, t: 0, b: 0 };
+    const freeW = Math.max(W * 0.35, W - ins.l - ins.r),
+      freeH = Math.max(H * 0.35, H - ins.t - ins.b),
+      short = Math.min(freeW, freeH);
+    const fwd = this._camOffset.clone().negate().normalize(),
+      right = fwd.clone().cross(new T.Vector3(0, 1, 0)).normalize(),
+      up = right.clone().cross(fwd).normalize();
+    const box = { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity };
+    const add = (x, y, z, r) => {
+      const p = new T.Vector3(x, y, z),
+        u = p.dot(right),
+        v = p.dot(up);
+      box.u0 = Math.min(box.u0, u - r);
+      box.u1 = Math.max(box.u1, u + r);
+      box.v0 = Math.min(box.v0, v - r);
+      box.v1 = Math.max(box.v1, v + r);
+    };
+    const car = new T.Vector3(drive.x, drive.y * 0.85 + 0.6, drive.z),
+      carR = carLen * 0.6;
+    let minSpan = 15.5,
+      maxSpan = 34;
+    if (mode === 1) {
+      const b = this.course.box;
+      for (const x of [b.minX, b.maxX]) for (const z of [b.minZ, b.maxZ]) add(x, 0, z, 0.6);
+      maxSpan = Infinity;
+    } else {
+      add(car.x, car.y, car.z, carR);
+      if (drive.trailer) add(drive.trailer.x, car.y, drive.trailer.z, 2);
+      const free = Boolean(this.course.mode && this.course.mode !== "park");
+      // Look down the road ahead in driving modes, toward the bay when parking.
+      const dir = drive.v < -0.2 ? -1 : 1;
+      const goal = free && !drive.delivery
+        ? { x: drive.x + Math.sin(drive.h) * 11 * dir, z: drive.z + Math.cos(drive.h) * 11 * dir }
+        : (drive.activeTarget?.() || this.course.goal);
+      const dx = goal.x - drive.x,
+        dz = goal.z - drive.z,
+        k = Math.min(1, 21 / Math.max(0.001, Math.hypot(dx, dz)));
+      add(drive.x + dx * k, car.y, drive.z + dz * k, free ? 1 : 3);
+      add(drive.x + Math.sin(drive.h) * 4.5 * dir, car.y, drive.z + Math.cos(drive.h) * 4.5 * dir, 1.5);
+      if (free) minSpan = 20;
+    }
+    const need = Math.max((box.u1 - box.u0) / freeW, (box.v1 - box.v0) / freeH) * 1.06;
+    const wpp = Math.min(maxSpan / short, Math.max(minSpan / short, need));
+    let u = (box.u0 + box.u1) / 2,
+      v = (box.v0 + box.v1) / 2;
+    if (mode !== 1) {
+      // When everything cannot fit, the car wins.
+      const du = Math.max(0, (freeW * wpp) / 2 - carR),
+        dv = Math.max(0, (freeH * wpp) / 2 - carR);
+      u = clamp(u, car.dot(right) - du, car.dot(right) + du);
+      v = clamp(v, car.dot(up) - dv, car.dot(up) + dv);
+    }
+    const lookU = u - (ins.l + freeW / 2 - W / 2) * wpp,
+      lookV = v + (ins.t + freeH / 2 - H / 2) * wpp;
+    this._camGoalLook
+      .copy(car)
+      .addScaledVector(right, lookU - car.dot(right))
+      .addScaledVector(up, lookV - car.dot(up));
+    return H * wpp;
+  }
+  /** Shifts a perspective camera's centre into the free area and widens it on tall screens. */
+  framePerspective(cam, fov) {
+    const W = this.width,
+      H = this.height,
+      ins = this.insets || { l: 0, r: 0, t: 0, b: 0 };
+    const tall = (2 * Math.atan(Math.tan((26 * Math.PI) / 180) / this.aspect) * 180) / Math.PI;
+    cam.fov = Math.min(88, Math.max(fov, tall));
+    cam.aspect = this.aspect;
+    cam.setViewOffset(W, H, (ins.r - ins.l) / 2, (ins.b - ins.t) / 2, W, H);
   }
   renderBackupCam(canvasEl, drive, dt = 0.016) {
     if (!canvasEl || !this.scene || !this.r) return;
@@ -3272,16 +3325,11 @@ export class GaragePreview {
     setInkVisible(true);
     this.pivot.rotation.y = this.angle;
     this.plinth.rotation.y = this.angle;
-    const dist = this.camDist || 7.2;
-    const portrait = this.cam.aspect < 1.05;
-    const shiftX = this.cam.aspect > 1.35 ? -1.45 : portrait ? 0 : -0.45;
-    const targetY = (this.lookY || 0.68) - (portrait ? 0.65 : 0);
-    this.cam.position.set(
-      shiftX + 0.5,
-      (this.camHeight || 2.35) + (portrait ? 0.45 : 0),
-      dist * (portrait ? 1.28 : 1),
-    );
-    this.cam.lookAt(shiftX, targetY, 0);
+    // 0.611 = 2·tan(fov/2): far enough to show ~6.4 units across and ~3.4 units up.
+    const dist = Math.max(6.6, 6.6 / (0.611 * this.cam.aspect), (this.camDist || 7.2) * 0.92);
+    const targetY = this.lookY || 0.68;
+    this.cam.position.set(0.5, (this.camHeight || 2.35) * Math.max(1, dist / 7.2), dist);
+    this.cam.lookAt(0, targetY - 0.1, 0);
     this.r.render(this.scene, this.cam);
   }
 
@@ -3364,7 +3412,7 @@ export class GaragePreview2D {
     if (!p || !this.w) return;
     p.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     p.clearRect(0, 0, this.w, this.h);
-    const cx = this.w * 0.68,
+    const cx = this.w * 0.5,
       cy = this.h * 0.54,
       scale = Math.min(this.w, this.h) * 0.11;
     p.save();
@@ -3373,7 +3421,7 @@ export class GaragePreview2D {
     p.scale(scale, scale);
     const hw = car.width / 2,
       hl = car.length / 2;
-    p.fillStyle = "rgba(0,0,0,0.45)";
+    p.fillStyle = "rgba(42,29,53,0.3)";
     p.beginPath();
     p.ellipse(0.15, 0.2, hw * 1.4, hl * 1.15, 0, 0, Math.PI * 2);
     p.fill();
@@ -3381,7 +3429,10 @@ export class GaragePreview2D {
     p.beginPath();
     p.roundRect(-hw, -hl, hw * 2, hl * 2, 0.25);
     p.fill();
-    p.fillStyle = "#22343a";
+    p.strokeStyle = "#2a1d35";
+    p.lineWidth = 0.14;
+    p.stroke();
+    p.fillStyle = "#35587e";
     p.beginPath();
     p.roundRect(-hw * 0.8, -hl * 0.55, hw * 1.6, hl * 0.95, 0.16);
     p.fill();

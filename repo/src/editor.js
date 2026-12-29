@@ -272,11 +272,11 @@ export class TrackEditor {
     const sy = (z) => ((z - minZ) / bp.d) * H;
     const sc = W / bp.w;
 
-    ctx.fillStyle = bp.weather.includes("night") ? "#111619" : "#222929";
+    ctx.fillStyle = bp.weather.includes("night") ? "#5d5478" : "#8b8496";
     ctx.fillRect(0, 0, W, H);
 
     // Grid
-    ctx.strokeStyle = "#ffffff12";
+    ctx.strokeStyle = "#fff1d044";
     ctx.lineWidth = 1;
     for (let gx = Math.ceil(minX / 2) * 2; gx <= minX + bp.w; gx += 2) {
       ctx.beginPath();
@@ -292,14 +292,14 @@ export class TrackEditor {
     }
 
     // Perimeter border
-    ctx.strokeStyle = "#d3fa5366";
+    ctx.strokeStyle = "#fff1d0";
     ctx.lineWidth = 2;
     ctx.strokeRect(2, 2, W - 4, H - 4);
 
     // Start pad
     ctx.save();
     ctx.translate(sx(0), sy(0));
-    ctx.fillStyle = "#e6f5c8";
+    ctx.fillStyle = "#e4553f";
     ctx.beginPath();
     ctx.moveTo(0, -1.2 * sc);
     ctx.lineTo(0.8 * sc, 0.8 * sc);
@@ -311,14 +311,14 @@ export class TrackEditor {
 
     // Ramps
     for (const r of bp.ramps) {
-      ctx.fillStyle = "#e0aa3e77";
+      ctx.fillStyle = "#f7bd2caa";
       ctx.fillRect(
         sx(r.x - r.w / 2),
         sy(r.z - r.l / 2),
         r.w * sc,
         r.l * sc,
       );
-      ctx.strokeStyle = "#f2c15a";
+      ctx.strokeStyle = "#2a1d35";
       ctx.strokeRect(
         sx(r.x - r.w / 2),
         sy(r.z - r.l / 2),
@@ -329,7 +329,7 @@ export class TrackEditor {
 
     // Bumps
     for (const b of bp.bumps) {
-      ctx.fillStyle = "#f5c542aa";
+      ctx.fillStyle = "#f7bd2c";
       ctx.fillRect(
         sx(b.x - b.w / 2),
         sy(b.z - b.l / 2),
@@ -340,8 +340,8 @@ export class TrackEditor {
 
     // Obstacles
     for (const o of bp.obstacles) {
-      ctx.fillStyle = "#4d5955";
-      ctx.strokeStyle = "#91a098";
+      ctx.fillStyle = "#fff1d0";
+      ctx.strokeStyle = "#2a1d35";
       ctx.lineWidth = 1.5;
       ctx.fillRect(
         sx(o.x - o.w / 2),
@@ -404,12 +404,12 @@ export class TrackEditor {
     ctx.save();
     ctx.translate(sx(bp.goal.x), sy(bp.goal.z));
     ctx.rotate(-bp.goal.h);
-    ctx.fillStyle = "#d3fa5338";
-    ctx.strokeStyle = "#d3fa53";
+    ctx.fillStyle = "#b9e63a38";
+    ctx.strokeStyle = "#b9e63a";
     ctx.lineWidth = 2;
     ctx.fillRect(-2.1 * sc, -3.7 * sc, 4.2 * sc, 7.4 * sc);
     ctx.strokeRect(-2.1 * sc, -3.7 * sc, 4.2 * sc, 7.4 * sc);
-    ctx.fillStyle = "#d3fa53";
+    ctx.fillStyle = "#b9e63a";
     ctx.font = `bold ${Math.round(1.6 * sc)}px sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";

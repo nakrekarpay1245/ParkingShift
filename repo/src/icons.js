@@ -1,56 +1,122 @@
-const paths = {
-  wheel:
-    '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="m3.5 9 6.4 2.5m10.6-2.5-6.4 2.5M12 14v7"/>',
-  car: '<path d="M3 15v-4l2-1 2.2-4h8.7l3.1 4 2 1v4h-2M6 15H4m4 0h8M5 10h13"/><circle cx="6.8" cy="15.2" r="1.9"/><circle cx="17.7" cy="15.2" r="1.9"/>',
-  route:
-    '<circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M5 16v-5a4 4 0 0 1 8 0v2a3 3 0 0 0 6 0V8"/>',
-  flag: '<path d="M5 21V4m0 0c4-3 8 3 14 0v10c-6 3-10-3-14 0"/><path d="M9.5 4.5v9m4.5-8v9M5 9c5-2 9 3 14 0"/>',
-  star: '<path d="m12 2.5 2.9 6.1 6.7.9-4.9 4.8 1.2 6.6-5.9-3.1-5.9 3.1 1.2-6.6-4.9-4.8 6.7-.9z"/>',
-  trophy:
-    '<path d="M7 3h10v5c0 5-2 7-5 7s-5-2-5-7zM7 5H3v2c0 3 2 5 5 5m9-7h4v2c0 3-2 5-5 5m-4 3v4m-4 2h8m-6-2h4"/>',
-  token:
-    '<path d="m12 2 8.7 5v10L12 22l-8.7-5V7z"/><path d="m14.8 7.6-4.3-.1-1.5 4.2h5.8l-1.5 4.6-4.6-.1"/>',
-  sound:
-    '<path d="M3 9h4l5-4v14l-5-4H3zM15.5 8a6 6 0 0 1 0 8m2.9-11a10 10 0 0 1 0 14"/>',
-  mute: '<path d="M3 9h4l5-4v14l-5-4H3zm13 .5 5 5m0-5-5 5"/>',
-  settings:
-    '<path d="m9.7 3 .6-1h3.4l.6 2 2.2.9 1.9-.8 2.3 2.6-1 1.8.6 2.2 1.7 1.1-.5 3.4-2.1.6-1.4 1.8.1 2.1-3.1 1.6-1.7-1.4-2.3.1-1.5 1.4-3.1-1.6.1-2.2-1.4-1.7-2.1-.7-.5-3.4 1.8-1.2.5-2.1-1-1.9 2.4-2.5 1.9.8 2.1-1z"/><circle cx="12" cy="12" r="3.25"/>',
-  arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
-  upRight: '<path d="M6 18 18 6M6 6h12v12"/>',
-  chev: '<path d="m9 5 7 7-7 7"/>',
-  left: '<path d="m15 5-7 7 7 7"/>',
-  enter: '<path d="M20 5v8H5m4-4-4 4 4 4"/>',
-  play: '<path d="m6.5 3.8 14 8.2-14 8.2z" fill="currentColor" stroke="none"/>',
-  pause: '<path d="M7 5h3v14H7zm7 0h3v14h-3z" fill="currentColor"/>',
-  target:
-    '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/><circle cx="12" cy="12" r="3.3"/>',
-  shield:
-    '<path d="m12 2 8 3v6c0 5-4 8-8 11-4-3-8-6-8-11V5z"/><path d="m8.4 11.8 2.3 2.3 4.9-5"/>',
-  clock:
-    '<circle cx="12" cy="13.4" r="7.8"/><path d="M12 9v4.5l2.8 1.8M9 2h6m-3 0v3.2m6.2 1.5 1.5-1.6"/>',
-  lock: '<rect x="5" y="10" width="14" height="11" rx="1.8"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>',
-  check: '<path d="m4 12 5 5L20 6"/>',
-  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-10v1"/>',
-  help: '<circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.8 2.8 0 1 1 4.1 2.5c-1.1.7-1.5 1-1.5 2.5m0 2.6v.4"/>',
-  close: '<path d="m6 6 12 12M18 6 6 18"/>',
-  repeat: '<path d="M3 10a9 9 0 1 1 1.5 8M3 3v7h7"/>',
-  cam: '<rect x="2.5" y="6" width="19" height="14" rx="2"/><path d="m7 6 2-3h6l2 3"/><circle cx="12" cy="13" r="3.4"/>',
-  full: '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',
-  save: '<path d="M4 3h13l4 4v14H3V3zm3 0v6h9V3M7 21v-8h10v8"/>',
-  garage:
-    '<path d="m2 10 10-7 10 7M4 9v12h16V9M7 21V11h10v10m-10-7h10m-10 3h10"/>',
-  up: '<path d="m5 14 7-7 7 7"/>',
-  down: '<path d="m5 10 7 7 7-7"/>',
-  brake:
-    '<circle cx="12" cy="12" r="7.4"/><path d="M12 8v5m0 2.5v.5M3 5a12 12 0 0 0 0 14M21 5a12 12 0 0 1 0 14"/>',
-  music:
-    '<path d="M9 18V5l11-2v12M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.4"/><ellipse cx="17" cy="15" rx="3" ry="2.4"/>',
-  home: '<path d="m2 10 10-8 10 8m-2-1v12H4V9m5 12v-8h6v8"/>',
-  cone: '<path d="m10.4 3-6 15h15l-6-15zM3 18h18v3H3zm5-8h8m-9 4h10"/>',
-  keyboard:
-    '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h1m2 0h1m2 0h1m2 0h1m2 0h1M5 12h1m2 0h1m2 0h1m2 0h1m2 0h1M7 15h10"/>',
+// Sticker icons: 48 grid, aubergine ink outline, flat enamel fills. All drawn here, no downloads.
+const K = "#2a1d35",
+  R = "#e4553f",
+  Y = "#f7bd2c",
+  T = "#2f9e98",
+  P = "#8a5a9a",
+  C = "#fff1d0",
+  W = "#ffffff",
+  B = "#5aa9e6",
+  G = "#5fb36a",
+  S = "#b9bfce";
+
+const p = (d, f = "none", w = 3) => `<path d="${d}" fill="${f}" stroke="${K}" stroke-width="${w}"/>`;
+const c = (x, y, r, f = "none", w = 3) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" stroke="${K}" stroke-width="${w}"/>`;
+const r = (x, y, w, h, rx, f, s = 3) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${f}" stroke="${K}" stroke-width="${s}"/>`;
+// Single-colour strokes follow the text colour (arrows, plus, close).
+const l = (d, w = 6) => `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}"/>`;
+const f = (d) => `<path d="${d}" fill="currentColor" stroke="currentColor" stroke-width="3"/>`;
+const car = (body) =>
+  p("M5 31v-7l6-2 5-10h15l7 10 6 3v6z", body) + p("M17 22l3-6h4v6zM28 22v-6h3l4 6z", B, 2) + c(14, 33, 5, C) + c(34, 33, 5, C);
+
+const ART = {
+  play: f("M16 10l24 14-24 14z"),
+  pause: f("M13 10h7v28h-7zM28 10h7v28h-7z"),
+  left: l("M29 10L15 24l14 14"),
+  right: l("M19 10l14 14-14 14"),
+  up: l("M10 29l14-14 14 14"),
+  down: l("M10 19l14 14 14-14"),
+  close: l("M13 13l22 22M35 13L13 35"),
+  check: l("M9 26l10 10 20-22", 7),
+  plus: l("M24 10v28M10 24h28", 7),
+  retry: l("M38 24a14 14 0 1 1-5-11", 5) + f("M30 5l9 9-12 3z"),
+  more: f("M11 21h4v5h-4zM22 21h4v5h-4zM33 21h4v5h-4z"),
+  full: l("M10 18v-8h8M30 10h8v8M38 30v8h-8M18 38h-8v-8", 5),
+  home: p("M7 23L24 8l17 15v17H7z", C) + p("M4 24L24 6l20 18", "none", 6) + r(19, 27, 10, 13, 2, R),
+  gear: p("M20 4h8l1 6 4 2 6-3 4 7-5 4v8l5 4-4 7-6-3-4 2-1 6h-8l-1-6-4-2-6 3-4-7 5-4v-8l-5-4 4-7 6 3 4-2z", S) + c(24, 24, 6, C),
+  trophy: p("M13 12H6c0 9 4 12 10 12M35 12h7c0 9-4 12-10 12") + p("M13 7h22v11c0 8-5 13-11 13s-11-5-11-13z", Y) + p("M21 31h6l2 6h-10z", Y) + r(13, 37, 22, 6, 2, R),
+  star: p("M24 4l6 12 13 2-9 10 2 14-12-7-12 7 2-14-9-10 13-2z", Y),
+  coin: c(24, 24, 18, Y) + c(24, 24, 11, "#ffd968", 2) + p("M20 17v15M20 17h6a5 5 0 0 1 0 10h-6"),
+  car: car(R),
+  garage: p("M4 20L24 6l20 14v22H4z", T) + r(10, 22, 28, 20, 2, C) + p("M14 40v-6l4-6h12l4 6v6z", R) + p("M10 28h4M34 28h4", "none", 2),
+  park: r(7, 5, 34, 38, 9, T) + `<path d="M18 36V13h8a7.5 7.5 0 0 1 0 15h-8" fill="none" stroke="${W}" stroke-width="6"/>`,
+  race: p("M9 6v38", "none", 5) + r(11, 8, 30, 22, 2, W) + [0, 1, 2].map((i) => `<path d="M${11 + i * 10} 8h5v7h5v8h-5v-8h-5zM${11 + i * 10} 23h5v7h-5z" fill="${K}"/>`).join(""),
+  drag: r(14, 4, 20, 40, 9, P) + c(24, 13, 5, R) + c(24, 24, 5, Y) + c(24, 35, 5, G),
+  stunt: p("M4 40h26V18C24 32 14 38 4 40z", Y) + c(34, 14, 9) + c(34, 14, 5, C, 2) + p("M34 40h10", "none", 4),
+  city: r(5, 20, 13, 23, 2, T) + r(18, 7, 14, 36, 2, R) + r(32, 16, 11, 27, 2, Y) + p("M23 14h4M23 22h4M23 30h4M9 27h4M9 34h4M36 23h3M36 31h3"),
+  taxi: r(17, 6, 14, 8, 2, Y) + car(Y) + p("M10 27h28", "none", 2),
+  cargo: p("M6 15l18-9 18 9v20l-18 9-18-9z", "#d69a5b") + p("M6 15l18 9 18-9M24 24v20M15 11l18 9v8"),
+  editor: p("M7 41l3-11L32 8l9 9-22 22z", Y) + p("M32 8l9 9M10 30l9 9") + p("M7 41l3-10 8 8z", K),
+  test: p("M24 6c-10 0-18 5-18 11s8 9 18 9 8 8-2 8", "none", 4) + p("M33 40l5-18 5 18z", R) + r(29, 39, 18, 5, 2, C),
+  lock: p("M15 22v-7a9 9 0 0 1 18 0v7", "none", 5) + r(9, 21, 30, 23, 7, Y) + c(24, 30, 3, K) + p("M24 31v6"),
+  brake: c(24, 24, 18, C) + p("M24 14v13", "none", 5) + c(24, 34, 2.5, K),
+  nitro: p("M24 4c4 10 14 14 14 25a14 14 0 0 1-28 0c0-6 3-9 6-12 0 5 2 7 4 8-1-9 1-15 4-21z", R) + p("M24 25c3 5 7 7 7 12a7 7 0 0 1-14 0c0-5 4-7 7-12z", Y),
+  horn: p("M6 19h8l20-11v32L14 29H6z", Y) + p("M39 17c3 4 3 10 0 14M14 29l3 12h6l-3-11"),
+  bulb: p("M16 31c-4-3-7-7-7-12a15 15 0 0 1 30 0c0 5-3 9-7 12v5H16z", Y) + r(17, 36, 14, 8, 3, S),
+  camera: r(4, 13, 40, 28, 7, T) + p("M15 13l4-6h10l4 6", T) + c(24, 27, 9, C) + c(24, 27, 4, B, 2),
+  sigL: p("M6 24l16-15v8h20v14H22v8z", Y),
+  sigR: p("M42 24L26 9v8H6v14h20v8z", Y),
+  hazard: p("M24 5l21 37H3z", R) + p("M24 18l10 18H14z", C),
+  sound: p("M6 18h8l12-10v32L14 30H6z", C) + p("M32 16c5 5 5 11 0 16M37 10c9 8 9 20 0 28"),
+  mute: p("M6 18h8l12-10v32L14 30H6z", S) + p("M31 18l12 12M43 18L31 30", "none", 5),
+  music: p("M19 35V10l21-5v25", "none", 4) + c(13, 35, 7, R) + c(34, 31, 7, T),
+  sun: c(24, 24, 10, Y) + p("M24 3v7M24 38v7M3 24h7M38 24h7M9 9l5 5M34 34l5 5M39 9l-5 5M14 34l-5 5", "none", 4),
+  moon: p("M31 5a20 20 0 1 0 12 30A18 18 0 0 1 31 5z", "#cdb8ec"),
+  rain: p("M12 27a8 8 0 0 1 1-16 12 12 0 0 1 23 2 7 7 0 0 1 0 14z", S) + p("M15 33l-3 9M26 33l-3 9M37 33l-3 9", "none", 4),
+  fog: p("M12 22a8 8 0 0 1 1-14 12 12 0 0 1 23 2 6 6 0 0 1 1 12z", C) + p("M7 29h34M12 36h30M6 43h26", "none", 4),
+  storm: p("M12 27a8 8 0 0 1 1-16 12 12 0 0 1 23 2 7 7 0 0 1 0 14z", P) + p("M26 24l-9 12h7l-3 10 12-15h-7l4-7z", Y),
+  heart: p("M24 42C10 33 4 25 4 17a10 10 0 0 1 20-3 10 10 0 0 1 20 3c0 8-6 16-20 25z", R),
+  heartOff: p("M24 42C10 33 4 25 4 17a10 10 0 0 1 20-3 10 10 0 0 1 20 3c0 8-6 16-20 25z", S),
+  clock: c(24, 26, 17, C) + p("M24 15v11l8 5M19 4h10M24 4v5", "none", 4),
+  fuel: r(8, 7, 22, 35, 4, R) + r(13, 12, 12, 10, 2, C) + p("M30 20h5v14a3.5 3.5 0 0 0 7 0V17l-7-8", "none", 4),
+  cup: p("M9 18h25v12a12 12 0 0 1-25 0z", C) + p("M34 21h4a6 6 0 0 1-5 12M15 4c-4 4 4 5 0 10M26 4c-4 4 4 5 0 10M6 44h32"),
+  melon: p("M4 16h40a20 22 0 0 1-40 0z", G) + p("M10 16h28a14 15 0 0 1-28 0z", R, 2) + p("M18 21v2M24 26v2M30 21v2", "none", 3),
+  balloon: p("M24 4c10 0 15 7 15 14 0 9-9 16-15 16S9 27 9 18C9 11 14 4 24 4z", R) + p("M21 38l3-4 3 4zM24 38c-4 3 4 4 0 8") + p("M16 13c2-3 4-4 7-4", "none", 2),
+  gate: r(5, 10, 8, 34, 2, S) + r(11, 14, 34, 9, 3, W) + p("M20 14l-4 9M30 14l-4 9M40 14l-4 9", "none", 4) + c(9, 8, 5, Y),
+  elevator: r(9, 5, 30, 38, 5, S) + p("M17 20l7-8 7 8zM17 28l7 8 7-8z", Y),
+  ramp: p("M4 39h40V11z", Y) + p("M14 34l18-13M32 21l-9 1M32 21l-2 9"),
+  trailer: r(4, 14, 24, 17, 3, T) + p("M28 27h8l8-1") + c(15, 33, 6, C) + c(42, 26, 3, K),
+  traffic: car(B),
+  barrel: r(11, 6, 26, 36, 7, B) + p("M11 16h26M11 31h26"),
+  wash: c(14, 31, 9, C) + c(30, 17, 11, "#bfe6f5") + c(37, 36, 6, C) + p("M26 13q3-3 6-2", "none", 2),
+  charge: c(24, 24, 19, T) + p("M27 8L13 27h9l-2 14 15-21h-9z", Y),
+  target: c(24, 24, 19, C) + c(24, 24, 11, R) + c(24, 24, 4, C),
+  pin: p("M24 45S8 29 8 18a16 16 0 0 1 32 0c0 11-16 27-16 27z", R) + c(24, 18, 6, C),
+  valet: p("M8 37a16 16 0 0 1 32 0z", Y) + r(5, 37, 38, 6, 2, S) + c(24, 17, 4, R),
+  help: c(24, 24, 20, B) + `<path d="M17 19a7 7 0 1 1 10 7c-3 2-3 3-3 6" fill="none" stroke="${W}" stroke-width="5"/><circle cx="24" cy="38" r="3" fill="${W}"/>`,
+  engine: p("M8 17h8v-5h14v5h6l6 7v12H30l-4 5H14l-6-8z", S) + p("M17 7h12M4 22v12", "none", 4),
+  disc: c(24, 24, 19, S) + c(24, 24, 7, C) + p("M33 8a18 18 0 0 1 8 22l-9-3a9 9 0 0 0-3-10z", R),
+  tire: c(24, 24, 20, "#4a4058") + c(24, 24, 9, C) + p("M24 4v9M24 35v9M4 24h9M35 24h9"),
+  chip: r(11, 11, 26, 26, 5, T) + r(18, 18, 12, 12, 2, Y) + p("M18 4v7M30 4v7M18 37v7M30 37v7M4 18h7M4 30h7M37 18h7M37 30h7"),
+  brush: p("M29 4l15 15-13 9-11-11z", R) + p("M20 17l11 11c-4 8-10 4-14 11s-12 6-13 4c7-4 1-10 7-15 4-3 5-6 9-11z", Y),
+  rim: c(24, 24, 20, K) + c(24, 24, 13, Y) + c(24, 24, 3, K) + p("M24 11v26M11 24h26M15 15l18 18M33 15L15 33", "none", 2),
+  wing: p("M5 12h38l-4 9H9z", R) + p("M15 21l-3 14M33 21l3 14") + r(6, 34, 36, 8, 4, T),
+  trash: p("M11 14h26l-3 29H14z", R) + p("M6 14h36M18 14V7h12v7M20 22v13M28 22v13"),
+  save: p("M7 7h28l6 6v28H7z", T) + r(14, 7, 18, 13, 1, C) + r(13, 27, 22, 14, 2, W),
+  reverse: c(24, 24, 20, P) + `<path d="M18 36V13h8a6.5 6.5 0 0 1 0 13h-8M26 26l7 10" fill="none" stroke="${W}" stroke-width="5"/>`,
+  snail: p("M5 39h30c5 0 8-4 8-10V17M43 17v-7M36 20l-3-8") + c(20, 27, 12, Y) + p("M20 27a4 4 0 1 1 4-4", "none", 2),
+  sensor: r(17, 14, 14, 26, 6, T) + p("M12 9q12-9 24 0M8 17q-5 10 0 20M40 17q5 10 0 20", "none", 3),
+  speed: p("M5 35a19 19 0 1 1 38 0z", C) + p("M24 33l10-13", "none", 5) + c(24, 34, 4, R),
+  turn: p("M12 42V24a12 12 0 0 1 24 0v5", "none", 7) + p("M27 27l9 14 9-14z", Y),
+  accel: p("M8 9l13 15L8 39zM24 9l15 15-15 15z", Y),
+  ghost: p("M9 43V21a15 15 0 0 1 30 0v22l-5-4-5 4-5-4-5 4-5-4z", "#dff0ff") + c(19, 21, 3, K) + c(30, 21, 3, K),
+  eye: p("M4 24q20-24 40 0-20 24-40 0z", W) + c(24, 24, 7, T),
+  motion: c(30, 24, 13, Y) + p("M4 15h12M4 24h9M4 33h12", "none", 4),
+  leaf: p("M8 40C6 18 20 8 42 7c1 22-10 35-28 31z", G) + p("M7 43l22-23"),
+  gears: p("M11 10v28M24 10v28M37 10v14H11") + c(11, 9, 5, R) + c(24, 9, 5, Y) + c(37, 9, 5, T) + c(24, 39, 5, C),
+  ice: p("M24 4v40M7 14l34 20M7 34l34-20M18 7l6 6 6-6M18 41l6-6 6 6", "none", 4),
+  combo: p("M18 6h12v7a5 5 0 1 0 0 0h12v12h-6a5 5 0 1 0 0 8h6v9H30v-5a6 6 0 1 0-12 0v5H6V30h5a5 5 0 1 0 0-9H6v-8h12z", P, 2),
+  bolt: p("M28 3L9 27h13l-4 18 21-27H26z", Y),
+  wheel: c(24, 24, 19, "none", 5) + c(24, 24, 5, R) + p("M5 22h14M29 22h14M24 29v14", "none", 4),
+  cone: p("M18 8h12l8 31H10z", "#f28a35") + p("M15 21h18M12 31h24", "none", 4) + r(5, 38, 38, 7, 3, R),
+  block: r(5, 14, 38, 22, 4, S) + p("M14 14l-6 22M28 14l-6 22M42 15l-6 21", "none", 4),
+  bump: p("M3 35h9c3-16 21-16 24 0h9v6H3z", Y),
+  erase: p("M6 32L27 9l15 14-18 19H16z", "#f49aa8") + p("M16 22l16 15M24 42h20"),
+  records: r(9, 7, 30, 37, 5, C) + r(17, 3, 14, 9, 3, R) + p("M16 21h16M16 29h16M16 36h9"),
+  hand: p("M17 25V9a4 4 0 0 1 8 0v12-3a4 4 0 0 1 7 0v3a4 4 0 0 1 8 1v10c0 8-5 13-13 13h-3c-5 0-7-3-10-7L8 28c-3-5 3-8 6-4z", C),
 };
-export const icon = (name, size = 20, cl = "") =>
-  `<svg class="icon ${cl}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ""}</svg>`;
-export const logo = `<svg class="logo-symbol" viewBox="0 0 43 32" aria-hidden="true"><path d="M2 29 16 3h9L11 29zm13 0L29 3h12l-5 9H30l-3 5h7l-5 8h-7l-2 4z" fill="currentColor"/></svg>`;
-export const blueprint = `<svg class="blueprint" viewBox="0 0 150 90" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.3"><path d="m14 55 6-12 9-4 20-2 17-16 29 1 18 14 15 3 7 9 1 10-7 4-2 1h-8a12 12 0 0 0-23 0H48a12 12 0 0 0-24 0l-10-3z"/><path d="m52 37 16-13 12 1-1 13-27-1zm32-12 10 .5 14 12-25 .4zm-65 22 12-1-3 5-11 1zm83-8-2 6 4 7m-50-12-6 16 43 1 6-17M61 43h8m61 1 5 3m-6-15h11v3h-11zM18 58h7m109-4h-9"/><circle cx="36" cy="61" r="8.3"/><circle cx="108" cy="61" r="8.3"/><circle cx="36" cy="61" r="4.3"/><circle cx="108" cy="61" r="4.3"/></g><g stroke="currentColor" opacity=".45" stroke-width=".7"><path d="M11 76h126M11 72v8m126-8v8M9 20h52m45 0h33M11 18v48m127-48v48" stroke-dasharray="2 3"/></g></svg>`;
+
+export const icon = (name, size = 28, cls = "") =>
+  `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ART[name] || ART.help}</svg>`;
+
+export const logo = `<svg class="logo" viewBox="0 -8 420 126" role="img" aria-label="PARKSHIFT"><g transform="rotate(-3 210 55)"><rect x="8" y="17" width="404" height="80" rx="26" fill="${K}"/><rect x="8" y="10" width="404" height="80" rx="26" fill="${R}" stroke="${K}" stroke-width="7"/><text x="210" y="70" text-anchor="middle" textLength="350" lengthAdjust="spacingAndGlyphs" font-family="Manrope,system-ui,sans-serif" font-size="58" font-weight="800" fill="${C}" stroke="${K}" stroke-width="9" paint-order="stroke" stroke-linejoin="round">PARKSHIFT</text></g></svg>`;

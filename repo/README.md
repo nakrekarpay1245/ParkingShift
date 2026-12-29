@@ -43,7 +43,7 @@ Aracın tamamını park kutusunun içine, kutunun uzun kenarına yaklaşık para
 | Z, X, B | Sinyaller, dörtlü (yarışta X = nitro aç/kapa) |
 | H, L | Korna, far |
 
-Dokunmatik cihazlarda ekran pedalları ve yeniden başlat / duraklat düğmeleri bulunur.
+Dokunmatik cihazlarda ekran pedalları görünür; klavye kullanılınca pedallar gizlenir ve tuş ipuçları gösterilir. Arayüz kuralları için `docs/UI.md` dosyasına bak.
 
 ## Ayarlar ve erişilebilirlik
 
@@ -70,7 +70,8 @@ Parkur denetimi; kutuya/başlangıca taşan engelleri, kuşbakışı erişilemey
 
 | Dosya | İçerik |
 | --- | --- |
-| `src/app.js`, `icons.js`, `style.css` | Menüler, HUD, girişler, oyun akışı |
+| `src/app.js`, `state.js` | Oyun akışı, girişler, ortak durum |
+| `src/screens.js`, `popups.js`, `hud.js`, `icons.js`, `style.css` | Arayüz (bkz. `docs/UI.md`) |
 | `src/drive.js` | Sürüş fiziği, çarpışma, görevler, park doğrulama |
 | `src/assist.js` | Hizalama bilgisi, hassasiyet bonusu, tekrar ödülü |
 | `src/course.js`, `levels.js`, `arcade_levels.js` | Parkurlar, sıra, kayıt doğrulama |
@@ -81,4 +82,4 @@ Parkur denetimi; kutuya/başlangıca taşan engelleri, kuşbakışı erişilemey
 
 ## Varlıklar
 
-Menüdeki iki otomobil görseli yapay zekâyla üretilmiştir; sahneler, araçlar ve sesler kodla oluşturulur. Three.js MIT; Barlow Condensed, Manrope ve IBM Plex Mono SIL OFL lisanslıdır (`assets/licenses/`).
+Sahneler, araçlar, simgeler ve sesler kodla oluşturulur. Three.js MIT; Manrope SIL OFL lisanslıdır (`assets/licenses/`).
