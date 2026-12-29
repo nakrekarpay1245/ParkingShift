@@ -1,3 +1,4 @@
+// The game is a self-contained offline HTML file (built from repo/src). This shell only shows it full screen.
 import game from "./game.html?raw";
 
 export default function App() {
@@ -6,8 +7,8 @@ export default function App() {
       title="PARKSHIFT"
       srcDoc={game}
       allow="fullscreen; autoplay"
-     
-      style={{ position: "fixed", inset: 0, width: "100%", height: "100%", border: 0 }}
+      className="fixed inset-0 h-full w-full border-0"
+      onLoad={(e) => e.currentTarget.contentWindow?.focus()}
     />
   );
 }

@@ -97,6 +97,10 @@ export function newSave() {
       volume: 0.7,
       overview: false,
       cameraMode: 0,
+      camDist: 1,
+      camHeight: 1,
+      camShake: 1,
+      quality: "auto",
       simGear: false,
       backupCam: true,
       ghost: true,
@@ -233,6 +237,10 @@ export function validateSave(raw) {
   if (raw.settings) {
     for (let k of ["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality", "muted"])
       if (typeof raw.settings[k] === "boolean") s.settings[k] = raw.settings[k];
+    for (const [k, lo, hi] of [["camDist", 0.8, 1.3], ["camHeight", 0.75, 1.35], ["camShake", 0, 1]])
+      if (Number.isFinite(raw.settings[k])) s.settings[k] = clamp(raw.settings[k], lo, hi);
+    if (["auto", "low", "medium", "high"].includes(raw.settings.quality)) s.settings.quality = raw.settings.quality;
+    else if (raw.settings.lowQuality === true) s.settings.quality = "low";
     if (Number.isFinite(raw.settings.volume))
       s.settings.volume = clamp(raw.settings.volume, 0, 1);
     if (Number.isFinite(raw.settings.musicVolume))

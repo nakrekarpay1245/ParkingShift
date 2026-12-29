@@ -413,7 +413,9 @@ function go(to) {
 
 // ---- Driving session ----
 function getCamMode() {
-  if (typeof S.save.settings.cameraMode === "number") return clamp(S.save.settings.cameraMode, 0, CAMS.length - 1);
+  // The old sixth view (diagonal bumper) was merged into the chase view; old saves keep working.
+  const saved = S.save.settings.cameraMode === 5 ? 2 : S.save.settings.cameraMode;
+  if (typeof saved === "number") return clamp(saved, 0, CAMS.length - 1);
   return S.save.settings.overview ? 1 : 0;
 }
 function syncCamButtons(mode) {
@@ -552,6 +554,37 @@ function inputs() {
   };
 }
 
+// Physics runs at a fixed 90 Hz. Drawing the raw state judders (one step this frame, two the next), so
+// the picture blends the last two states. The simulation itself is put back untouched.
+const movers = (d) => [d, d.trailer, ...(d.traffic || [])].filter(Boolean);
+const poses = new WeakMap();
+function savePose(drive) {
+  for (const o of movers(drive)) {
+    let p = poses.get(o);
+    if (!p) poses.set(o, (p = {}));
+    p.x = o.x, p.y = o.y, p.z = o.z, p.h = o.h;
+  }
+}
+function drawInterpolated(drive, dt, alpha) {
+  const restore = [];
+  for (const o of movers(drive)) {
+    const p = poses.get(o);
+    // A jump larger than a step can travel is a reset or a teleport: draw it as it is.
+    if (!p || !(Math.hypot(o.x - p.x, o.z - p.z) < 3)) continue;
+    const real = { x: o.x, z: o.z, h: o.h };
+    if (Number.isFinite(o.y)) real.y = o.y;
+    restore.push([o, real]);
+    o.x = p.x + (real.x - p.x) * alpha;
+    o.z = p.z + (real.z - p.z) * alpha;
+    if ("y" in real && Number.isFinite(p.y)) o.y = p.y + (real.y - p.y) * alpha;
+    o.h = p.h + Math.atan2(Math.sin(real.h - p.h), Math.cos(real.h - p.h)) * alpha;
+  }
+  try {
+    S.view.render(drive, dt, getCamMode());
+  } finally {
+    for (const [o, real] of restore) Object.assign(o, real);
+  }
+}
 function frame(ts) {
   anim = 0;
   const drive = S.drive;
@@ -562,6 +595,7 @@ function frame(ts) {
   const k = inputs(),
     s = 1 / 90;
   while (acc >= s && drive.status === "run") {
+    savePose(drive);
     drive.step(s, k);
     nitroTogglePulse = false;
     k.nitroToggleKey = keySet.has("KeyX");
@@ -569,7 +603,7 @@ function frame(ts) {
     acc -= s;
   }
   S.view.setOptions?.(S.save.settings);
-  S.view.render(drive, dt, getCamMode());
+  drawInterpolated(drive, dt, drive.status === "run" ? acc / s : 1);
   if (drive.race) drawMinimap(drive);
   const backup = $("#backup-cam");
   if (backup) {
@@ -1074,6 +1108,19 @@ const DATA = {
     if (S.screen === "game" && S.drive) retry();
     else drawPage(false);
   },
+  pick(key, b) {
+    const s = S.save.settings;
+    if (!["cameraMode", "camDist", "camHeight", "camShake", "quality"].includes(key)) return;
+    s[key] = key === "quality" ? b.dataset.value : Number(b.dataset.value);
+    if (key === "cameraMode") s.overview = s.cameraMode === 1;
+    if (key === "quality") s.lowQuality = s.quality === "low";
+    for (const o of b.parentElement.children) {
+      o.classList.toggle("on", o === b);
+      o.setAttribute("aria-pressed", String(o === b));
+    }
+    applyOptions();
+    persist();
+  },
   cam(v) {
     setCamMode(Number(v));
     toggleDrawer(false);
@@ -1238,7 +1285,7 @@ function clickSound(b) {
   const d = b.dataset;
   if (d.paint || d.rim || d.upgrade || d.claim || d.level || /^(auditionEngine|buyConfirm|equip|testEquip|toggleSpoiler|horn|drawer)$/.test(d.action || "")) return;
   if (d.switch || d.action === "freeplay") return sound.fx("toggle", b.getAttribute("aria-checked") !== "true");
-  if (d.lcat || d.gtab || d.cat || d.car || d.rtrack || d.rdrag || d.etool || d.cam) return sound.fx("tab");
+  if (d.pick || d.lcat || d.gtab || d.cat || d.car || d.rtrack || d.rdrag || d.etool || d.cam) return sound.fx("tab");
   sound.fx(b.classList.contains("back") || d.action === "close" || d.action === "settingsBack" ? "back" : "tap");
 }
 function crash() {
@@ -1345,7 +1392,7 @@ function init() {
         ShiftRight: () => act("creep"),
         KeyQ: drive.simGear && (() => hud((d) => d.cycleGear(-1))),
         KeyE: drive.simGear && (() => hud((d) => d.cycleGear(1))),
-      }[e.code] || (/^Digit[1-6]$/.test(e.code) && (() => setCamMode(Number(e.code.slice(5)) - 1)));
+      }[e.code] || (/^Digit[1-5]$/.test(e.code) && (() => setCamMode(Number(e.code.slice(5)) - 1)));
       if (shortcut) {
         e.preventDefault();
         shortcut();
@@ -1364,7 +1411,9 @@ function init() {
   });
   document.addEventListener("keyup", (e) => keySet.delete(e.code));
   document.addEventListener("pointerdown", (e) => {
-    inputClass(e.pointerType === "touch");
+    // Fingers and pens use the on-screen pedals. A mouse pressing a pedal that is already shown must not
+    // hide it from under the pointer.
+    if (!(e.pointerType === "mouse" && e.target.closest("[data-touch]"))) inputClass(e.pointerType !== "mouse");
     const b = e.target.closest("[data-touch]");
     if (b) {
       if (paused || S.screen !== "game" || S.dialog) return;

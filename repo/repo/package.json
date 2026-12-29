@@ -1,0 +1,19 @@
+{
+  "name": "parkshift-arcade",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node build.mjs",
+    "test": "node tests/physics.mjs && node tests/campaign.mjs"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "three": "0.169.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

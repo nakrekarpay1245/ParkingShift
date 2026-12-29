@@ -78,8 +78,9 @@ export function hudInsets() {
     b = $(".hud-br .pads")?.getBoundingClientRect(),
     touch = a && a.width > 0;
   if (!touch) return { l: 24, r: 24, t: 80, b: 50 };
-  if (W > H * 1.15) return { l: a.right, r: W - b.left, t: 56, b: 14 };
-  return { l: 10, r: 10, t: 118, b: H - Math.min(a.top, b.top) + 6 };
+  const notch = parseFloat(getComputedStyle(frame).getPropertyValue("--sat")) || 0;
+  if (W > H * 1.15) return { l: a.right, r: W - b.left, t: 56 + notch, b: 14 };
+  return { l: 10, r: 10, t: 118 + notch, b: H - Math.min(a.top, b.top) + 6 };
 }
 
 let lastHp = null,

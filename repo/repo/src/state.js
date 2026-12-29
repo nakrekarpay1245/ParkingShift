@@ -109,7 +109,7 @@ export const WEATHER = {
   night_rain: ["storm", "Gece fırtınası"],
 };
 export const WEATHER_ORDER = ["clear", "night", "rain", "fog", "night_rain"];
-export const CAMS = ["Takip", "Geniş", "Arka", "Kaput", "Tepe", "Çapraz"];
+export const CAMS = ["Takip", "Geniş", "Arka", "Kaput", "Tepe"];
 
 /** Tutorials can always be seen again. */
 export function forgetSeen(prefix = "") {

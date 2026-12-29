@@ -2,7 +2,7 @@
 import { courses, ORDER, starCount, completion, formatTime } from "./course.js";
 import { ACHIEVEMENTS } from "./tuning.js";
 import { icon } from "./icons.js";
-import { S, MECH, num, pad } from "./state.js";
+import { S, MECH, num, pad, CAMS } from "./state.js";
 import { stars, ib, comma, carPicker } from "./screens.js";
 
 const head = (title, close = true) =>
@@ -74,13 +74,29 @@ const toggle = (key, ic, label) =>
 const slider = (id, ic, label, v, out) =>
   `<label class="slider" for="${id}">${icon(ic, 34)}<span class="sr">${label}</span><input id="${id}" type="range" min="0" max="100" value="${Math.round(v * 100)}" aria-label="${label}"><output id="${out}">%${Math.round(v * 100)}</output></label>`;
 
+const pick = (key, label, options) =>
+  `<div class="pick" role="group" aria-label="${label}"><b>${label}</b><div>${options
+    .map(([value, text]) => `<button class="chip${S.save.settings[key] === value ? " on" : ""}" data-pick="${key}" data-value="${value}" aria-pressed="${S.save.settings[key] === value}">${text}</button>`)
+    .join("")}</div></div>`;
+const cameraSettings = () => {
+  const mode = S.save.settings.cameraMode === 5 ? 2 : S.save.settings.cameraMode;
+  return `<div class="pick" role="group" aria-label="Kamera görünümü"><b>Kamera görünümü</b><div>${CAMS.map(
+    (name, i) => `<button class="chip${i === mode ? " on" : ""}" data-pick="cameraMode" data-value="${i}" aria-pressed="${i === mode}">${name}</button>`,
+  ).join("")}</div></div>
+  ${pick("camDist", "Kamera uzaklığı", [[0.82, "Yakın"], [1, "Normal"], [1.25, "Uzak"]])}
+  ${pick("camHeight", "Kamera yüksekliği", [[0.8, "Alçak"], [1, "Normal"], [1.3, "Yüksek"]])}
+  ${pick("camShake", "Kamera sarsıntısı", [[0, "Kapalı"], [0.5, "Az"], [1, "Tam"]])}`;
+};
+
 export function settings() {
   const s = S.save.settings;
   return `${head("Ayarlar")}<div class="sheet-scroll">
   <div class="toggles">${toggle("sfx", "sound", "Ses efektleri")}${toggle("music", "music", "Müzik")}${toggle("muted", "sound", "Sessiz")}</div>
   ${slider("volume", "sound", "Efekt sesi düzeyi", s.volume, "vol-value")}${slider("music-volume", "music", "Müzik düzeyi", s.musicVolume, "music-value")}
-  <div class="toggles">${toggle("reducedMotion", "motion", "Hareketi azalt")}${toggle("lowQuality", "leaf", "Düşük grafik")}${toggle("overview", "eye", "Geniş kamera")}${toggle("simGear", "gears", "Manuel vites")}${toggle("backupCam", "camera", "Geri görüş")}${toggle("ghost", "ghost", "Hayalet araç")}
+  <div class="toggles">${toggle("reducedMotion", "motion", "Hareketi azalt")}${toggle("simGear", "gears", "Manuel vites")}${toggle("backupCam", "camera", "Geri görüş")}${toggle("ghost", "ghost", "Hayalet araç")}
   <button class="toggle" role="switch" aria-checked="${Boolean(S.save.freeplay)}" data-action="freeplay">${icon("lock", 34)}<span>Tüm parkurlar açık (test)</span><i></i></button></div>
+  ${cameraSettings()}
+  ${pick("quality", "Grafik kalitesi", [["auto", "Otomatik"], ["low", "Düşük"], ["medium", "Orta"], ["high", "Yüksek"]])}
   <div class="row">${big("help", "Nasıl oynanır?", "help")}${big("trash", "Kaydı sıfırla", "askReset")}</div></div>`;
 }
 
@@ -99,7 +115,7 @@ export function help(back) {
   </ul><div class="key-table keys-only">${[
     ["R", "Yeniden"],
     ["Esc P", "Mola"],
-    ["C V 1-6", "Kamera"],
+    ["C V 1-5", "Kamera"],
     ["F Shift", "Yavaş vites"],
     ["Shift X", "Nitro (yarış): boş başlar; drift at, rakip geç. Giriş sınıfı ve iş araçlarında yok"],
     ["Q E", "Manuel vites"],

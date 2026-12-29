@@ -1,6 +1,10 @@
 import * as T from "three";
 import { Effects } from "./vfx.js";
 import { parkingState } from "./assist.js";
+import { CameraRig } from "./camera.js";
+import { moodFor, addMoodLights, tuneShadow, followSun, buildSky, buildNightLights, addBeams, lampSpots } from "./atmosphere.js";
+import { Weather } from "./weather.js";
+import { TIERS, Governor, detectTier, gradeMapping, Culler } from "./quality.js";
 import { buildFacingCues } from "./facing.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
@@ -484,10 +488,10 @@ function buildRaceTrack3D(scene, course, savedMaterials, material, isNight, dynR
   const grng = rng(731 + (course.trackIndex || 1));
   const groundHex = isNight
     ? biome === "viaduct"
-      ? "#131922"
+      ? "#2c3850"
       : biome === "canyon"
-        ? "#2a201a"
-        : "#1a2420"
+        ? "#523d35"
+        : "#34493d"
     : biome === "canyon"
       ? "#c98552"
       : biome === "city"
@@ -967,27 +971,21 @@ export class View3D {
     });
     holder.append(this.el);
     this.holder = holder;
-    this.r.setPixelRatio(isSoftwareGl ? 1 : Math.min(devicePixelRatio, 1.65));
     this.r.outputColorSpace = T.SRGBColorSpace;
-    this.r.shadowMap.enabled = !isSoftwareGl;
     this.r.shadowMap.type = T.PCFSoftShadowMap;
-    this.r.toneMapping = TONE_MAPPING;
     this.r.toneMappingExposure = EXPOSURE;
-    // Negative near: wide views of large maps reach behind the camera position.
-    this.cam = new T.OrthographicCamera(-10, 10, 10, -10, -240, 480);
-    this.hoodCam = new T.PerspectiveCamera(66, 1.6, 0.15, 420);
-    this.perspCam = new T.PerspectiveCamera(58, 1.6, 0.25, 460);
+    this.autoTier = detectTier(isSoftwareGl);
+    this.tier = TIERS[this.autoTier];
+    this.auto = true;
+    this.governor = new Governor();
+    this.applyTier();
+    this.rig = new CameraRig();
+    this.culler = new Culler();
     this.backupCam = new T.PerspectiveCamera(72, 16 / 9, 0.2, 55);
     this.backupRT = null;
     this._backupBuf = null;
     this._backupTmp = null;
     this._backupTimer = 0;
-    this.look = new T.Vector3();
-    this._camPos = new T.Vector3();
-    this._camLook = new T.Vector3();
-    this._camGoalPos = new T.Vector3();
-    this._camGoalLook = new T.Vector3();
-    this._camOffset = new T.Vector3(18, 29, 26.5);
     this._smokeTireColor = new T.Color();
     this._smokeEngColor = new T.Color("#3b4042");
     this._camSettling = false;
@@ -997,24 +995,51 @@ export class View3D {
     this.punch = 0;
     this.savedMaterials = [];
     this.carLights = null;
-    this.quality = "high";
     this.reducedMotion = false;
     this.fx = null;
   }
-  setOptions({ lowQuality = false, reducedMotion = false } = {}) {
-    const quality = lowQuality ? "low" : "high";
+  setOptions({ lowQuality = false, quality = "auto", reducedMotion = false, camDist = 1, camHeight = 1, camShake = 1 } = {}) {
+    Object.assign(this.rig.opts, { dist: camDist, height: camHeight, shake: camShake });
+    if (this.camKey !== (this.camKey = camDist + "|" + camHeight)) this.idle = 0;
     this.reducedMotion = reducedMotion;
-    if (quality === this.quality) return;
-    this.quality = quality;
-    const low = quality === "low" || isSoftwareGl;
-    this.r.setPixelRatio(low ? 1 : Math.min(devicePixelRatio, 1.65));
-    this.r.shadowMap.enabled = !low;
+    this.auto = quality === "auto" && !lowQuality;
+    this.setTier(this.auto ? this.autoTier : quality === "auto" ? "low" : quality);
+  }
+  setTier(name) {
+    if (name === this.tier.name) return;
+    this.tier = TIERS[name];
+    this.applyTier();
+    this.applyFiltering();
     this.scene?.traverse((o) => {
       for (const m of [].concat(o.material || [])) m.needsUpdate = true;
     });
     if (this.width) this.r.setSize(this.width, this.height, false);
     this.idle = 0;
     this.resetCam = true;
+  }
+  /** Ground seen at a grazing angle is the priciest pixel in a road view; the low tier samples it less. */
+  applyFiltering() {
+    this.scene?.traverse((o) => {
+      const map = o.material?.map;
+      if (!map?.isCanvasTexture) return;
+      map.userData.full ??= map.anisotropy;
+      const want = this.tier.name === "low" ? 1 : map.userData.full;
+      if (map.anisotropy !== want) (map.anisotropy = want), (map.needsUpdate = true);
+    });
+  }
+  applyTier() {
+    const t = this.tier;
+    this.r.setPixelRatio(Math.min(devicePixelRatio, t.dpr));
+    this.r.shadowMap.enabled = t.shadowMap > 0;
+    this.r.toneMapping = gradeMapping(t);
+    this.weatherFx?.setTier(t);
+    const shadow = this.sun?.shadow;
+    if (shadow && t.shadowMap && shadow.mapSize.x !== t.shadowMap) {
+      shadow.mapSize.set(t.shadowMap, t.shadowMap);
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
+    if (this.sun) tuneShadow(this.sun);
   }
   /** A short camera reaction: nitro, landing, a good gear change. */
   kick(strength) {
@@ -1039,6 +1064,10 @@ export class View3D {
       if (o.isInstancedMesh) o.dispose();
     });
     geos.forEach((g) => g.dispose());
+    this.sky?.userData.textures.forEach((t) => t.dispose());
+    this.sky = null;
+    this.weatherFx = null;
+    this.culler.list = null;
     // Disposing a shared material is safe: three re-uploads it on next use.
     for (const m of mats) {
       m.map?.dispose();
@@ -1076,18 +1105,25 @@ export class View3D {
     const largeMap = Math.max(ww, dd) > 70;
     this.sunFollow = largeMap;
     const district = districtFor(course);
-    const bgHex = isNight ? "#1d1a3a" : isFog ? "#d5cbd8" : isRain ? "#7d86a6" : district.sky;
+    // Race biomes get their own skyline; everything else follows the district.
+    const biome = course.mode === "race" ? course.biome || course.race?.biome : null;
+    const place = { coastal: "sahil", city: "mahalle", canyon: "canyon", viaduct: "liman", gp: "mahalle" }[biome] || district.key;
+    const mood = (this.mood = moodFor(place, weather));
+    const bgHex = mood.horizon;
     scene.background = new T.Color(bgHex);
     scene.fog = isFog
-      ? new T.Fog(bgHex, 14, 42)
+      ? new T.Fog(bgHex, 16, 52)
       : isNight
-        ? new T.Fog(bgHex, 36, largeMap ? 160 : 98)
+        ? new T.Fog(bgHex, 40, largeMap ? 165 : 105)
         : isRain
           ? new T.Fog(bgHex, 42, largeMap ? 165 : 108)
           : new T.Fog(bgHex, largeMap ? 95 : 60, largeMap ? 260 : 132);
     const span = largeMap ? 38 : Math.max(ww, dd) * 0.66 + 6;
-    this.sun = addWorldLights(scene, cx, cz, span, isNight ? "night" : isFog ? "fog" : isRain ? "rain" : "clear");
-    this.fogRange = scene.fog ? [scene.fog.near, scene.fog.far] : null;
+    this.lights = addMoodLights(scene, mood, cx, cz, span);
+    this.sun = this.lights.sun;
+    this.sky = buildSky(scene, mood);
+    buildNightLights(scene, course, mood);
+    this.applyTier();
     let staticG = new T.Group();
     scene.add(staticG);
     const charcoal = material("#394747"),
@@ -1171,6 +1207,7 @@ export class View3D {
       const { hz } = buildSurroundings(scene, course, district, isNight);
       buildWater(scene, course, district);
       const signMat = new T.MeshBasicMaterial({
+        toneMapped: false,
         map: signTexture(district.name, "PARKSHIFT  //  " + String(course.num || course.i + 1).padStart(2, "0")),
       });
       this.savedMaterials.push(signMat);
@@ -1178,21 +1215,6 @@ export class View3D {
       box(staticG, 6.45, 1.66, 0.14, cx, 4.5, signZ - 0.08, charcoal);
       for (const sx of [-2.8, 2.8]) box(staticG, 0.16, 4.2, 0.16, cx + sx, 1.8, signZ - 0.12, charcoal);
       mesh(scene, new T.PlaneGeometry(6.25, 1.5), signMat, cx, 4.5, signZ);
-      const lampPoolMat = isNight
-        ? new T.MeshBasicMaterial({
-            color: "#ffd980",
-            transparent: true,
-            opacity: 0.2,
-            depthWrite: false,
-          })
-        : null;
-      if (lampPoolMat) this.savedMaterials.push(lampPoolMat);
-      if (lampPoolMat)
-        for (const [x, z] of [[b.minX - 0.85, b.minZ + 2.2], [b.maxX + 0.45, b.minZ + 1.4], [b.minX - 1, b.maxZ - 0.2]]) {
-          const pool = mesh(scene, new T.CircleGeometry(4.4, 20), lampPoolMat, x, 0.035, z);
-          pool.rotation.x = -Math.PI / 2;
-          pool.castShadow = false;
-        }
       mergeStatic(staticG);
     }
 
@@ -1344,6 +1366,8 @@ export class View3D {
         transparent: true,
         opacity: 0.45,
         side: T.DoubleSide,
+        fog: false, // the goal is never lost in weather
+        toneMapped: false,
       });
       this.savedMaterials.push(this.goalPadMat);
       this.goalGroup = new T.Group();
@@ -1753,31 +1777,6 @@ export class View3D {
       this.carLights.strobe = strobe;
     }
 
-    this.rainMesh = null;
-    this.rainDrops = [];
-    if (isRain) {
-      const rainCount = isSoftwareGl ? 90 : 180;
-      const rainGeo = new T.BoxGeometry(0.025, 0.85, 0.025);
-      const rainMat = new T.MeshBasicMaterial({
-        color: "#b8d6e8",
-        transparent: true,
-        opacity: 0.42,
-      });
-      this.savedMaterials.push(rainMat);
-      this.rainMesh = new T.InstancedMesh(rainGeo, rainMat, rainCount);
-      this.rainMesh.frustumCulled = false;
-      scene.add(this.rainMesh);
-      const rRand = rng(901 + course.i);
-      for (let i = 0; i < rainCount; i++) {
-        this.rainDrops.push({
-          ox: (rRand() - 0.5) * 32,
-          oz: (rRand() - 0.5) * 32,
-          y: rRand() * 14,
-          spd: 14 + rRand() * 6,
-        });
-      }
-    }
-
     this.roofCargo = null;
     this.spilledMelons = [];
     if (course.cargo) {
@@ -1793,6 +1792,10 @@ export class View3D {
       }
     }
     scene.add(this.car.vehicle);
+    if (isNight || isFog) {
+      addBeams(this.car, car, car.lights || 0);
+      for (const t of this.dynTraffic) addBeams(t.mdl, CARS.find((c) => c.model === t.mdl.spec?.model), 0);
+    }
 
     // Pre-allocated InstancedMesh pool for dynamic tire skidmarks
     this.maxSkids = 900;
@@ -1859,6 +1862,18 @@ export class View3D {
     this.blob.rotation.x = -Math.PI / 2;
     this.blob.castShadow = false;
     this.blob.receiveShadow = false;
+    // Last, so wet tinting sees every ground surface.
+    this.weatherFx = new Weather(scene, course, {
+      mood: this.mood,
+      clear: moodFor(this.mood.district, isNight ? "night" : "clear"),
+      lights: this.lights,
+      sky: this.sky,
+      tier: this.tier,
+      still: this.reducedMotion,
+      lamps: isNight ? lampSpots(course) : [],
+    });
+    this.culler.collect(scene, this.car.vehicle);
+    this.applyFiltering();
     this.resetCam = true;
     this.shake = 0;
     this.punch = 0;
@@ -1889,15 +1904,10 @@ export class View3D {
   }
   render(drive, dt, camMode = 0) {
     if (!this.width || !this.scene) return;
-    if (!this.fx) this.fx = new Effects(this.scene, this.course, this.quality || (isSoftwareGl ? "low" : "high"));
+    if (!this.fx) this.fx = new Effects(this.scene, this.course, this.tier.name === "low" ? "low" : "high");
     const mode = typeof camMode === "number" ? camMode : camMode ? 1 : 0;
     const modeChanged = mode !== this.lastCamMode;
     setInkVisible(mode !== 3);
-    if (this.scene.fog && this.fogRange) {
-      const push = mode === 0 || mode === 1 ? 36 : 0;
-      this.scene.fog.near = this.fogRange[0] + push;
-      this.scene.fog.far = this.fogRange[1] + push;
-    }
     const hasAnimatedWorld = Boolean(
       this.dynTraffic.length ||
         this.dynSweepers.length ||
@@ -1910,7 +1920,7 @@ export class View3D {
         this.dynRaceCp ||
         this.dynDragTree ||
         drive.countdown > 0 ||
-        this.rainMesh ||
+        this.weatherFx?.animating ||
         this.carLights?.strobe ||
         drive.turnSignal ||
         drive.hazard ||
@@ -1942,6 +1952,10 @@ export class View3D {
     this.lastCamMode = mode;
     if (this.idle > 2.8) return;
     this.clock += dt;
+    if (this.auto && drive.status === "run") {
+      const down = this.governor.sample(dt, this.tier.name);
+      if (down) this.setTier((this.autoTier = down));
+    }
     if (drive.status === "run") {
       const weather = this.course.weather || "";
       const kick = this.fx.drive(drive, dt, { wet: /rain/.test(weather), snow: Boolean(this.course.ice), still: this.reducedMotion });
@@ -1964,8 +1978,7 @@ export class View3D {
       this.reducedMotion ? 0 : this.clock,
     );
     if (this.sunFollow && this.sun) {
-      this.sun.position.set(drive.x - 16, 34, drive.z + 9);
-      this.sun.target.position.set(drive.x, 0, drive.z);
+      followSun(this.sun, drive.x, drive.z);
     }
     const p = this.car;
     p.vehicle.position.set(drive.x, drive.y + 0.02 + (drive.suspY || 0), drive.z);
@@ -2191,22 +2204,6 @@ export class View3D {
         this.smokeMesh.instanceMatrix.needsUpdate = true;
         if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
       }
-    }
-
-    // Rain streaks animation
-    if (this.rainMesh && this.rainDrops.length) {
-      const fd = this.fxDummy;
-      for (let i = 0; i < this.rainDrops.length; i++) {
-        const rd = this.rainDrops[i];
-        rd.y -= rd.spd * dt;
-        if (rd.y < 0) rd.y += 14;
-        fd.position.set(drive.x + rd.ox, rd.y, drive.z + rd.oz);
-        fd.rotation.set(0.12, 0, -0.06);
-        fd.scale.set(1, 1, 1);
-        fd.updateMatrix();
-        this.rainMesh.setMatrixAt(i, fd.matrix);
-      }
-      this.rainMesh.instanceMatrix.needsUpdate = true;
     }
 
     // Sync goal pad active vs passive visual
@@ -2461,178 +2458,25 @@ export class View3D {
       this.blob.position.y = Math.min(0.028, drive.groundY - drive.y + 0.028);
     }
 
-    const asp = this.aspect;
     this.shake = Math.max(0, this.shake - dt * 2.7);
-    const snapCam = this.resetCam || modeChanged;
+    const rig = this.rig;
+    if (this.resetCam || modeChanged) rig.reset();
     this.resetCam = false;
-    const carLen = this.carSpec?.length || 4.2;
-    const carW = this.carSpec?.width || 1.9;
-    const carH = roofHeight(this.carSpec || { model: "volt" });
-    const hasTrailer = Boolean(drive.trailer);
-
-    // Mode 3: Kaput / Sürücü POV
-    if (mode === 3) {
-      const camPt = drive.worldPoint(0, carLen * 0.17);
-      const lookPt = drive.worldPoint(drive.steering * 1.4, 22);
-      const hoodY = drive.y + carH * 0.88 + (drive.suspY || 0) * 0.5;
-      const goalHoodFov = 66 + (drive.nitroActive ? 8 : 0);
-      this._hoodFov = (this._hoodFov || 66) + (goalHoodFov - (this._hoodFov || 66)) * (1 - Math.exp(-dt * 8));
-      this.framePerspective(this.hoodCam, this._hoodFov + this.punch * 5);
-      this.hoodCam.updateProjectionMatrix();
-      this.hoodCam.position.set(camPt.x, hoodY, camPt.z);
-      this.hoodCam.lookAt(lookPt.x, drive.y + 0.55 - (drive.slopePitch || 0) * 9, lookPt.z);
-      this._camSettling = false;
-      this.r.render(this.scene, this.hoodCam);
-      return;
-    }
-
-    // Mode 2 (3D Arka Takip), Mode 4 (Tepe / Dik Park), Mode 5 (Tampon & Çapraz)
-    if (mode === 2 || mode === 4 || mode === 5) {
-      let targetFov = 58;
-      if (mode === 2) {
-        const spd = Math.min(1, Math.abs(drive.v) / 22);
-        targetFov = 57 + spd * 8 + (drive.nitroActive ? 9 : 0);
-        const backDist = (hasTrailer ? 7.6 : 4.8) + carLen * 0.44 + spd * 1.25;
-        const camY = drive.y + Math.max(3.25, carH * 1.55 + (hasTrailer ? 1.15 : 0.5));
-        const posPt = drive.worldPoint(-drive.steering * 0.28, -backDist);
-        const lookPt = drive.worldPoint(drive.steering * 0.72, (hasTrailer ? -0.35 : 2.8) + drive.v * 0.18);
-        this._camGoalPos.set(posPt.x, camY, posPt.z);
-        this._camGoalLook.set(lookPt.x, drive.y + carH * 0.55 - (drive.slopePitch || 0) * 6.5, lookPt.z);
-      } else if (mode === 4) {
-        targetFov = 46;
-        const midX = hasTrailer ? (drive.x + drive.trailer.x) * 0.5 : drive.x;
-        const midZ = hasTrailer ? (drive.z + drive.trailer.z) * 0.5 : drive.z;
-        const topH = (hasTrailer ? 15.2 : 10.6) + carLen * 0.72;
-        this._camGoalPos.set(midX, drive.y + topH, midZ + 0.75);
-        this._camGoalLook.set(midX, drive.y + 0.25, midZ);
-      } else {
-        targetFov = 60;
-        const posPt = drive.worldPoint(carW * 0.5 + 1.35, -(carLen * 0.5 + 1.85));
-        const lookPt = drive.worldPoint(-carW * 0.22, carLen * 0.5 + 4.8);
-        this._camGoalPos.set(posPt.x, drive.y + Math.max(1.22, carH * 0.66), posPt.z);
-        this._camGoalLook.set(lookPt.x, drive.y + 0.46, lookPt.z);
-      }
-
-      const fPos = snapCam ? 1 : 1 - Math.exp(-dt * (mode === 4 ? 7.5 : 5.6));
-      const fLook = snapCam ? 1 : 1 - Math.exp(-dt * 7.8);
-      if (snapCam) {
-        this._camPos.copy(this._camGoalPos);
-        this._camLook.copy(this._camGoalLook);
-        this._fov = targetFov;
-      } else {
-        this._camPos.lerp(this._camGoalPos, fPos);
-        this._camLook.lerp(this._camGoalLook, fLook);
-        this._fov += (targetFov - this._fov) * fPos;
-      }
-      this._camSettling =
-        !snapCam &&
-        (this._camPos.distanceToSquared(this._camGoalPos) > 0.0005 ||
-          this._camLook.distanceToSquared(this._camGoalLook) > 0.0005);
-
-      this.framePerspective(this.perspCam, this._fov + this.punch * 4.5);
-      this.perspCam.updateProjectionMatrix();
-      this.perspCam.position.copy(this._camPos);
-      this.perspCam.position.x += Math.sin(this.clock * 73) * this.shake * 0.14;
-      this.perspCam.lookAt(this._camLook);
-      this.perspCam.updateMatrixWorld();
-      this.r.render(this.scene, this.perspCam);
-      return;
-    }
-
-    // Mode 0 (İzometrik Takip) & Mode 1 (Geniş Kuşbakışı)
-    // Mode 0 (İzometrik Takip) & Mode 1 (Geniş Kuşbakışı): frame car + target in the free screen area.
-    const goalSpan = this.frameAction(drive, mode, carLen);
-    let f = snapCam ? 1 : 1 - Math.exp(-dt * 4.8);
-        this.look.lerp(this._camGoalLook, f);
-    this.span =
-      (this.span || goalSpan) + (goalSpan - (this.span || goalSpan)) * f;
-    this._camSettling = !snapCam && (this.look.distanceToSquared(this._camGoalLook) > 0.0005 || Math.abs(this.span - goalSpan) > 0.01);
-    const s = (this.span * (1 + this.punch * 0.035)) / 2;
-    this.cam.left = -s * asp;
-    this.cam.right = s * asp;
-    this.cam.top = s;
-    this.cam.bottom = -s;
-    this.cam.updateProjectionMatrix();
-    this.cam.position.copy(this.look).add(this._camOffset);
-    this.cam.position.x += Math.sin(this.clock * 73) * this.shake * 0.18;
-    this.cam.lookAt(this.look);
-    this.cam.updateMatrixWorld();
-    this.r.render(this.scene, this.cam);
+    rig.width = this.width;
+    rig.height = this.height;
+    rig.insets = this.insets;
+    rig.opts.still = this.reducedMotion;
+    const cam = rig.update(drive, this.course, this.carSpec, roofHeight(this.carSpec || { model: "volt" }), dt, mode, this);
+    this._camSettling = rig.settling;
+    this.carY = drive.y || 0;
+    this.weatherFx?.setStill(this.reducedMotion);
+    this.weatherFx?.update(dt, drive, rig, mode);
+    this.draw(cam, dt);
   }
-  /** Sets the camera goal for the two high views and returns the vertical span in world units.
-   *  `insets` are the screen pixels covered by controls: {l, r, t, b}. */
-  frameAction(drive, mode, carLen) {
-    const W = this.width,
-      H = this.height,
-      ins = this.insets || { l: 0, r: 0, t: 0, b: 0 };
-    const freeW = Math.max(W * 0.35, W - ins.l - ins.r),
-      freeH = Math.max(H * 0.35, H - ins.t - ins.b),
-      short = Math.min(freeW, freeH);
-    const fwd = this._camOffset.clone().negate().normalize(),
-      right = fwd.clone().cross(new T.Vector3(0, 1, 0)).normalize(),
-      up = right.clone().cross(fwd).normalize();
-    const box = { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity };
-    const add = (x, y, z, r) => {
-      const p = new T.Vector3(x, y, z),
-        u = p.dot(right),
-        v = p.dot(up);
-      box.u0 = Math.min(box.u0, u - r);
-      box.u1 = Math.max(box.u1, u + r);
-      box.v0 = Math.min(box.v0, v - r);
-      box.v1 = Math.max(box.v1, v + r);
-    };
-    const car = new T.Vector3(drive.x, drive.y * 0.85 + 0.6, drive.z),
-      carR = carLen * 0.6;
-    let minSpan = 15.5,
-      maxSpan = 34;
-    if (mode === 1) {
-      const b = this.course.box;
-      for (const x of [b.minX, b.maxX]) for (const z of [b.minZ, b.maxZ]) add(x, 0, z, 0.6);
-      maxSpan = Infinity;
-    } else {
-      add(car.x, car.y, car.z, carR);
-      if (drive.trailer) add(drive.trailer.x, car.y, drive.trailer.z, 2);
-      const free = Boolean(this.course.mode && this.course.mode !== "park");
-      // Look down the road ahead in driving modes, toward the bay when parking.
-      const dir = drive.v < -0.2 ? -1 : 1;
-      const goal = free
-        ? { x: drive.x + Math.sin(drive.h) * 11 * dir, z: drive.z + Math.cos(drive.h) * 11 * dir }
-        : (drive.activeTarget?.() || this.course.goal);
-      const dx = goal.x - drive.x,
-        dz = goal.z - drive.z,
-        k = Math.min(1, 21 / Math.max(0.001, Math.hypot(dx, dz)));
-      add(drive.x + dx * k, car.y, drive.z + dz * k, free ? 1 : 3);
-      add(drive.x + Math.sin(drive.h) * 4.5 * dir, car.y, drive.z + Math.cos(drive.h) * 4.5 * dir, 1.5);
-      if (free) minSpan = 20;
-    }
-    const need = Math.max((box.u1 - box.u0) / freeW, (box.v1 - box.v0) / freeH) * 1.06;
-    const wpp = Math.min(maxSpan / short, Math.max(minSpan / short, need));
-    let u = (box.u0 + box.u1) / 2,
-      v = (box.v0 + box.v1) / 2;
-    if (mode !== 1) {
-      // When everything cannot fit, the car wins.
-      const du = Math.max(0, (freeW * wpp) / 2 - carR),
-        dv = Math.max(0, (freeH * wpp) / 2 - carR);
-      u = clamp(u, car.dot(right) - du, car.dot(right) + du);
-      v = clamp(v, car.dot(up) - dv, car.dot(up) + dv);
-    }
-    const lookU = u - (ins.l + freeW / 2 - W / 2) * wpp,
-      lookV = v + (ins.t + freeH / 2 - H / 2) * wpp;
-    this._camGoalLook
-      .copy(car)
-      .addScaledVector(right, lookU - car.dot(right))
-      .addScaledVector(up, lookV - car.dot(up));
-    return H * wpp;
-  }
-  /** Shifts a perspective camera's centre into the free area and widens it on tall screens. */
-  framePerspective(cam, fov) {
-    const W = this.width,
-      H = this.height,
-      ins = this.insets || { l: 0, r: 0, t: 0, b: 0 };
-    const tall = (2 * Math.atan(Math.tan((26 * Math.PI) / 180) / this.aspect) * 180) / Math.PI;
-    cam.fov = Math.min(88, Math.max(fov, tall));
-    cam.aspect = this.aspect;
-    cam.setViewOffset(W, H, (ins.r - ins.l) / 2, (ins.b - ins.t) / 2, W, H);
+  draw(cam) {
+    this.culler.update(cam, this.scene.fog?.far ?? 400, this.tier.inkRange, this.rig.topDown ? this.carY + 3.6 : Infinity);
+    if (this.sky) this.sky.visible = Boolean(cam.isPerspectiveCamera) && !this.rig.topDown;
+    this.r.render(this.scene, cam);
   }
   renderBackupCam(canvasEl, drive, dt = 0.016) {
     if (!canvasEl || !this.scene || !this.r) return;
@@ -2743,7 +2587,7 @@ export class View2D {
     ctx.strokeRect(18, 12, canvasEl.width - 36, canvasEl.height - 20);
   }
   render(d, dt, camMode = 0) {
-    const overview = camMode === 1 || camMode === true;
+    const overview = (camMode === 1 || camMode === true) && (!this.course.mode || this.course.mode === "park");
     const tight = camMode === 4;
     let p = this.ctx,
       c = this.course,
@@ -3098,7 +2942,7 @@ export class GaragePreview {
     holder.append(this.el);
     this.r.setPixelRatio(isSoftwareGl ? 1 : Math.min(devicePixelRatio, 1.75));
     this.r.outputColorSpace = T.SRGBColorSpace;
-    this.r.toneMapping = TONE_MAPPING;
+    this.r.toneMapping = gradeMapping(TIERS[detectTier(isSoftwareGl)]);
     this.r.toneMappingExposure = EXPOSURE;
     this.r.shadowMap.enabled = !isSoftwareGl;
     this.r.shadowMap.type = T.PCFSoftShadowMap;

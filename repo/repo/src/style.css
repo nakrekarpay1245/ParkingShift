@@ -317,6 +317,9 @@ kbd { display: inline-grid; place-items: center; min-width: 28px; height: 28px; 
 .ach-pop em { font-style: normal; }
 .end-row { display: flex; justify-content: center; align-items: center; gap: 22px; padding-bottom: 8px; }
 .key-line { display: flex; justify-content: center; align-items: center; gap: 6px; }
+.pick { display: grid; gap: 6px; }
+.pick > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick .chip { flex: 1 1 auto; min-height: 48px; font-size: 14px; box-shadow: 0 3px 0 var(--ink); }
 .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .toggle { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 8px; text-align: left; font-size: 14px; line-height: 1.15; box-shadow: 0 3px 0 var(--ink); }
 .toggle span { flex: 1; min-width: 0; }
