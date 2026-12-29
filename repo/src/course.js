@@ -89,6 +89,7 @@ export function newSave() {
     customCourses: [],
     race: {},
     drag: {},
+    simRev: SIM_REV,
     settings: {
       sfx: true,
       music: false,
@@ -110,6 +111,8 @@ export function pruneGhosts(ghosts, max = 30) {
   for (const k of keys.slice(max)) delete ghosts[k];
   return ghosts;
 }
+/** Bumped when race or drag physics change enough to make stored times meaningless. */
+export const SIM_REV = 2;
 export function validateSave(raw) {
   let s = newSave();
   if (!raw || (raw.version !== 1 && raw.version !== 2)) return s;
@@ -140,10 +143,12 @@ export function validateSave(raw) {
   }
   s.selected = clamp(integer(raw.selected), 0, courses.length - 1);
   if (!isUnlocked(s, s.selected)) s.selected = unlocked(s);
+  // Times from older race/drag physics can't be compared with new ones: keep the stars, forget the times.
+  const oldTimes = raw.simRev !== SIM_REV;
   for (const key of ["race", "drag"])
     for (const [id, r] of Object.entries(raw[key] && typeof raw[key] === "object" ? raw[key] : {}).slice(0, 20))
       if (r && typeof r === "object")
-        s[key][String(id)] = { stars: integer(r.stars, 3), time: Number.isFinite(r.time) && r.time > 0 ? r.time : null };
+        s[key][String(id)] = { stars: integer(r.stars, 3), time: !oldTimes && Number.isFinite(r.time) && r.time > 0 ? r.time : null };
   s.attempts = integer(raw.attempts);
   s.parks = integer(raw.parks);
 

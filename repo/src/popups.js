@@ -101,7 +101,7 @@ export function help(back) {
     ["Esc P", "Mola"],
     ["C V 1-6", "Kamera"],
     ["F Shift", "Yavaş vites"],
-    ["Shift X", "Nitro (yarış)"],
+    ["Shift X", "Nitro (yarış): boş başlar; drift at, rakip geç. Giriş sınıfı ve iş araçlarında yok"],
     ["Q E", "Manuel vites"],
     ["Z X B", "Sinyal, dörtlü"],
     ["H", "Korna"],

@@ -1,6 +1,7 @@
 // Follows a planned route by pressing the same five inputs a player has, through the real Drive physics.
 // Used by the completion tests and by the in-game demonstration ghost.
 import { Drive } from "./drive.js";
+import { raceTopSpeed, RACE_NITRO_TOP } from "./race_handling.js";
 
 export const DT = 1 / 90;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -79,12 +80,12 @@ export function autoRun(course, car, route, limit = 150) {
 export function raceDriver(d, { nitro = true } = {}) {
   const track = d.course.race.compiled, q = track.queryXZ(d.x, d.z, d.splineIdx);
   const speed = Math.abs(d.v);
-  const ahead = track.sampleAtS(q.s + 8 + speed * 0.3);
+  const ahead = track.sampleAtS(q.s + 8 + speed * 0.4);
   const decel = d.car.brake * 1.1;
   let limit = 999;
   for (let s = 0; s < 70; s += 5) {
     const c = track.sampleAtS(q.s + s).curvature;
-    if (c > 0.008) limit = Math.min(limit, Math.sqrt((15 * (d.car.grip || 1)) / c + 2 * decel * Math.max(0, s - 6)));
+    if (c > 0.008) limit = Math.min(limit, Math.sqrt((17 * (d.car.grip || 1)) / c + 2 * decel * Math.max(0, s - 6)));
   }
   let lat = 0;
   for (const r of d.traffic) {
@@ -98,7 +99,7 @@ export function raceDriver(d, { nitro = true } = {}) {
   const keys = { up: d.v < limit, down: d.v > limit + 1.5, left: false, right: false, brake: false, nitroHold: false };
   if (want > d.steering + 0.02) keys.left = true;
   else if (want < d.steering - 0.02) keys.right = true;
-  keys.nitroHold = nitro && limit > d.car.top * 2.9 && Math.abs(err) < 0.12;
+  keys.nitroHold = nitro && limit > raceTopSpeed(d.car.top) * RACE_NITRO_TOP + 6 && Math.abs(err) < 0.08;
   return keys;
 }
 

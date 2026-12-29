@@ -1,4 +1,8 @@
 // The campaign is completable with the real physics, fair to buy through, and its layouts are sound.
+import "./handling.mjs";
+import "./drag-timing.mjs";
+import "./drag-start.mjs";
+import "./nitro.mjs";
 import assert from "node:assert/strict";
 import { CARS, courses, newSave, validateSave } from "../src/course.js";
 import { LEVELS, fitsPark, PARK_LIMIT } from "../src/levels.js";

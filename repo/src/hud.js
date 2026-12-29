@@ -1,8 +1,10 @@
 // Driving HUD: corners and top edge only, and each thing only while it matters. Also the one-at-a-time coach.
 import { formatTime } from "./course.js";
 import { parkingState } from "./assist.js";
+import { facingState, FACING_TEXT } from "./facing.js";
+import { hasNitro } from "./tuning.js";
 import { icon } from "./icons.js";
-import { LAUNCH, SHIFT_PERFECT, SHIFT_GOOD } from "./drag.js";
+import { SHIFT_PERFECT, SHIFT_GOOD, launchZone, inLaunchZone } from "./drag.js";
 import { S, CAMS, WEATHER, MECH, markSeen, pad } from "./state.js";
 import { ib, comma } from "./screens.js";
 
@@ -41,6 +43,7 @@ export function hudMarkup(c, car) {
     <div class="hud-tl"><div class="row">${ib("pause", "Duraklat (Esc)", 'data-action="pause"')}${ib("retry", "Yeniden başlat (R)", 'data-action="retry"', "retry")}</div>
       ${isRace ? `<canvas id="race-minimap" width="160" height="114" aria-label="Pist haritası"></canvas>` : ""}</div>
     <div class="hud-tc"><div class="status"><span class="hearts" id="health" role="meter" aria-label="Araç sağlamlığı" aria-valuemin="0" hidden></span><span class="badge" id="timer-badge" hidden>${icon("clock", 24)}<b id="timer"></b></span><span id="objective" class="badges"></span></div>
+      <div class="nose" id="nose" hidden role="status"></div>
       <div class="assist" id="assist" hidden role="status"></div></div>
     <div class="hud-tr"><div class="row">${veteran ? `<button class="ib" data-action="camera" aria-label="Kamera (C)" title="Kamera">${icon("camera", 30)}</button>` : ""}${veteran ? `<button class="ib" data-action="drawer" id="btn-drawer" aria-expanded="false" aria-label="Araç düğmeleri" title="Araç düğmeleri">${icon("more", 30)}</button>` : ""}</div>
       <canvas id="backup-cam" width="192" height="108" aria-label="Geri görüş kamerası" hidden></canvas></div>
@@ -54,10 +57,10 @@ export function hudMarkup(c, car) {
     <div class="hud-br">
       <div class="sensor" id="sensor-hud" hidden aria-label="Park sensörü"><i data-sdir="front"></i><i data-sdir="rear"></i><i data-sdir="left"></i><i data-sdir="right"></i>${icon("car", 34)}<b id="sensor-dist"></b></div>
       ${S.save.settings.simGear ? `<div class="shifter" role="group" aria-label="Manuel vites">${["P", "R", "N", "D"].map((g) => `<button data-sgear="${g}">${g}</button>`).join("")}</div>` : ""}
-      ${isRace ? `<div class="nitro" id="nitro-hud" role="meter" aria-label="Nitro">${icon("nitro", 26)}<i><b id="nitro-fill"></b></i><kbd>Shift</kbd></div>` : ""}
+      ${isRace && hasNitro(car) ? `<div class="nitro" id="nitro-hud" role="meter" aria-label="Nitro">${icon("nitro", 26)}<i><b id="nitro-fill"></b></i><kbd>Shift</kbd></div>` : ""}
       <div class="pads drive ${isDrag ? "drag" : ""}">
         <div class="pad-col">${car.creepGear ? `<button class="pedal small" data-action="creep" id="creep-btn" aria-label="Yavaş vites">${icon("snail", 34)}</button>` : ""}${isDrag ? pedal("brake", "up", "Vites yükselt", "shift") : pedal("brake", "brake", "El freni", "small")}${pedal("down", "down", "Fren ve geri vites", "stop")}</div>
-        <div class="pad-col">${isRace || (isDrag && c.drag.race.nitro) ? pedal("nitro", "nitro", "Nitro", "small boost") : ""}${pedal("up", "up", "Gaz", "gas")}</div>
+        <div class="pad-col">${(isRace && hasNitro(car)) || (isDrag && c.drag.race.nitro) ? pedal("nitro", "nitro", "Nitro", "small boost") : ""}${pedal("up", "up", "Gaz", "gas")}</div>
       </div></div>
     <div class="coach" id="coach" hidden></div>
     <p class="sr" id="prompt" aria-live="polite"></p>
@@ -187,6 +190,7 @@ export function updateHud(d) {
 
   updateSensor(d);
   updateAssist(d);
+  updateNose(d);
   updateTach(d);
   html($("#prompt"), d.status === "run" ? d.prompt : "");
 }
@@ -206,6 +210,18 @@ function updateSensor(d) {
   html($("#sensor-dist"), `${comma(Math.min(nearest, 9))} m`);
 }
 
+function updateNose(d) {
+  const el = $("#nose"),
+    f = d.mode === "park" && d.status === "run" ? facingState(d) : null;
+  show(el, Boolean(f));
+  if (!f) return;
+  const cls = `nose ${f.state}`;
+  if (el.className !== cls) el.className = cls;
+  // Target arrow points up; the little car shows how far the real nose is turned away from it.
+  const turn = Math.round(-f.deg / 5) * 5;
+  html(el, `<svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><g transform="rotate(${turn} 18 18)"><rect x="11" y="7" width="14" height="24" rx="5" class="body"/><path d="M18 3l7 9H11z" class="front"/></g></svg><b>${FACING_TEXT[f.state]}</b>`);
+}
+
 let holdStep = 0;
 function updateAssist(d) {
   const el = $("#assist");
@@ -218,31 +234,52 @@ function updateAssist(d) {
   const s = parkingState(d);
   const check = (ok, inner, label) => `<span class="check ${ok ? "ok" : ""}" aria-label="${label}: ${ok ? "tamam" : "değil"}">${inner}${ok ? icon("check", 18, "tick") : ""}</span>`;
   const corners = `<svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect x="8" y="5" width="20" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/>${[[8, 5], [28, 5], [8, 31], [28, 31]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="4.5" class="${i < s.inside ? "in" : ""}"/>`).join("")}</svg>`;
-  const angle = `<svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path d="M18 4v28" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/><rect x="12" y="7" width="12" height="22" rx="4" class="mini-car" transform="rotate(${Math.round(Math.min(90, s.angle))} 18 18)"/></svg>`;
+  const angle = `<svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path d="M18 4v28" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/><rect x="12" y="7" width="12" height="22" rx="4" class="mini-car" transform="rotate(${Math.round(s.angle)} 18 18)"/></svg>`;
   const third = s.needReverse ? icon("reverse", 34) : !s.objectives ? icon("records", 34) : icon("brake", 34);
   html(el, check(s.inside === 4, corners, `Köşeler ${s.inside}/4`) + check(s.angleOk, angle, "Açı") + check(s.speedOk && !s.needReverse && s.objectives, third, s.needReverse ? "Geri viteste gir" : "Dur"));
   el.style.setProperty("--p", d.park);
 }
 export const onHoldTick = (fn) => (updateAssist.tick = fn);
 
-function updateTach(d) {
+const SHIFT_WORDS = { perfect: "MÜKEMMEL VİTES!", good: "İYİ VİTES", early: "ERKEN!" };
+const LAUNCH_WORDS = { perfect: "MÜKEMMEL KALKIŞ!", spin: "PATİNAJ!", bog: "BOĞULDU" };
+
+/** Called every frame: the needle must show the very value the launch and shift are judged on. */
+export function updateTach(d) {
   const needle = $("#tach-needle");
   if (!needle || !d.drag) return;
   const me = d.drag.me,
+    race = d.drag.race,
     staging = d.countdown > 0,
-    lo = staging ? LAUNCH - d.drag.race.window : SHIFT_PERFECT[0],
-    hi = staging ? LAUNCH + d.drag.race.window : SHIFT_PERFECT[1];
+    [lo, hi] = staging ? launchZone(race) : SHIFT_PERFECT,
+    ok = staging ? inLaunchZone(me.rev, race) : me.rpm >= lo && me.rpm <= hi;
+  const style = (el, key, value) => {
+    if (el.style[key] !== value) el.style[key] = value;
+  };
   const zone = $("#tach-zone"),
     good = $("#tach-good");
-  zone.style.left = `${lo * 100}%`;
-  zone.style.width = `${(hi - lo) * 100}%`;
-  good.style.left = `${SHIFT_GOOD * 100}%`;
-  good.style.width = staging ? "0" : `${(0.985 - SHIFT_GOOD) * 100}%`;
-  needle.style.left = `${Math.min(1, me.rpm) * 100}%`;
+  style(zone, "left", `${lo * 100}%`);
+  style(zone, "width", `${(hi - lo) * 100}%`);
+  style(good, "left", `${SHIFT_GOOD * 100}%`);
+  style(good, "width", staging ? "0px" : `${(1 - SHIFT_GOOD) * 100}%`);
+  style(needle, "left", `${Math.max(0, Math.min(1, me.rpm)) * 100}%`);
   html($("#tach-gear"), String(me.gear + 1));
-  $("#tach").classList.toggle("go", me.rpm >= lo && me.rpm <= hi);
-  const word = staging ? "KALKIŞ: DEVRİ YEŞİLDE TUT" : { perfect: "MÜKEMMEL!", good: "İYİ", early: "ERKEN", spin: "PATİNAJ!", bog: "BOĞULDU" }[me.lastShift || me.launch] || "";
+  const tach = $("#tach");
+  tach.classList.toggle("go", ok);
+  tach.classList.toggle("staging", staging);
+  tach.classList.toggle("over", staging && me.rev > hi);
+  const touch = document.documentElement.classList.contains("is-touch");
+  const word = staging
+    ? ok
+      ? "YEŞİLDE! Bas-bırak ile burada tut"
+      : me.rev > hi
+        ? "FAZLA: bırak"
+        : touch
+          ? "Gaz pedalını basılı tut"
+          : "Boşluk veya W tuşunu basılı tut"
+    : SHIFT_WORDS[me.lastShift] || LAUNCH_WORDS[me.launch] || "";
   html($("#tach-msg"), word);
+  tach.setAttribute("aria-valuenow", Math.round(me.rpm * 100));
 }
 
 // ---- Coach: one idea at a time, shown by demonstration, never repeated once learnt. ----
@@ -257,7 +294,7 @@ const LESSONS = [
   ["nitro", (d) => d.race && !d.countdown && d.nitro > 0.25, (d) => d.nitroActive, '[data-touch="nitro"]', ["Shift"], "nitro"],
   ["drift", (d) => d.race && Math.abs(d.v) > 9, (d) => d.driftIntensity > 0.4, '[data-touch="brake"]', ["Boşluk"], "tire"],
   ["race-brake", (d) => d.race && Math.abs(d.v) > 17 && d.course.race.compiled.sampleAtS(d.course.race.compiled.queryXZ(d.x, d.z, d.splineIdx).s + 38).curvature > 0.025, (d, k) => k.down, '[data-touch="down"]', ["S", "↓"], "brake"],
-  ["drag-rev", (d) => d.drag && d.countdown > 0, null, '[data-touch="up"]', ["W"], "accel"],
+  ["drag-rev", (d) => d.drag && d.countdown > 0, null, '[data-touch="up"]', ["Boşluk", "W"], "accel"],
   ["drag-shift", (d) => d.drag && !d.countdown && d.drag.me.gear < 4 && d.drag.me.rpm >= 0.86, (d) => d.drag.me.gear > 0, '[data-touch="brake"]', ["Boşluk"], "up"],
   ["drag-nitro", (d) => d.drag && d.drag.me.nitro > 0 && d.drag.me.gear >= 2, (d) => d.drag.me.nitroT > 0, '[data-touch="nitro"]', ["N"], "nitro"],
   ["lights", (d) => d.car.lights && /night/.test(d.course.weather || ""), null, "#btn-drawer", ["L"], "bulb"],
@@ -310,7 +347,17 @@ export function coachTick(d, dt, keys) {
 /** A mechanic met for the first time gets a short picture card. */
 export function showIntro(c) {
   const el = $("#intro");
-  if (!el || (c.mode || "park") !== "park" || c.isCustom || c.mech === "classic") return;
+  if (!el || (c.mode || "park") !== "park" || c.isCustom) return;
+  // The first time direction matters, say so in words and keep it up long enough to read.
+  if (c.goal.oneWay && !S.seen["nose-direction"]) {
+    markSeen("nose-direction");
+    el.hidden = false;
+    el.className = "intro nose-intro";
+    el.innerHTML = `<b>Burun yönü önemli!</b><p>Aracın önü (yeşil ok) hayalet araçtaki gibi bakmalı. Sarı ok yönü gösterir; arkadaki kırmızı çizgi aracın kuyruğudur.</p>`;
+    setTimeout(() => el.remove(), 8000);
+    return;
+  }
+  if (c.mech === "classic") return;
   const key = `mech-${c.mech}`;
   if (S.seen[key]) return;
   markSeen(key);

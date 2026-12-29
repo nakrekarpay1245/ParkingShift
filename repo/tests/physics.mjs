@@ -1,3 +1,4 @@
+import { raceTopSpeed } from "../src/race_handling.js";
 import assert from "node:assert/strict";
 import { rig } from "./rigs.mjs";
 import {
@@ -1231,7 +1232,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   const rd = new Drive(hillCourse, gtCar, (t, e) => {
     if (t === "sfx" && e.kind === "nitro") nitroSfxCount++;
   });
-  assert.equal(rd.nitro, 0.45, "Race starts with 45% initial Nitro tank");
+  assert.equal(rd.nitro, 0, "Race starts with an empty Nitro tank");
   assert.equal(rd.traffic.length, 3, "Race spawns 3 physical AI racers");
 
   // Step past 3.0s launch countdown + 5s idle on grid without input -> AI passes cleanly and race stays alive
@@ -1327,8 +1328,8 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   for (let i = 0; i < 90 * 3.1; i++) nd2.step(dt, {});
   for (let i = 0; i < 90 * 4.2; i++) nd2.step(dt, { up: true });
   assert.ok(
-    nd2.v > gtCar.top * 2.45,
-    `Race forward reaches ~2.65x base top speed (${nd2.v.toFixed(1)} vs ${(gtCar.top * 2.65).toFixed(1)})`,
+    nd2.v > raceTopSpeed(gtCar.top) * 0.92,
+    `Race forward reaches the race top speed (${nd2.v.toFixed(1)} vs ${raceTopSpeed(gtCar.top).toFixed(1)})`,
   );
 
   // Price-to-speed in Race mode: Fantom Apex significantly faster than entry Volt RS
@@ -1343,11 +1344,12 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
     ndHyper.step(dt, { up: true });
   }
   assert.ok(
-    ndHyper.v > ndVolt.v + 9.0,
+    ndHyper.v > ndVolt.v + 5.0, // was 9: top speeds above 30 m/s are now compressed
     `Expensive hypercar (${ndHyper.v.toFixed(1)} m/s) clearly outruns entry car (${ndVolt.v.toFixed(1)} m/s) in Race mode`,
   );
 
   // Ignite Nitro straight first (> 3.15x base top speed), then hold LEFT + NITRO + GAS cleanly
+  nd2.nitro = 0.45; // the tank starts empty now; give the boost checks fuel
   const nitroBeforeBoost = nd2.nitro;
   let peakNitroV = nd2.v;
   for (let i = 0; i < 90 * 0.8; i++) {
@@ -1359,7 +1361,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(nd2.nitroActive, true, "Holding nitro + left + gas engages active boost");
   assert.ok(sprintNitroSfx >= 1, "Engaging nitro triggers afterburner SFX once");
   assert.ok(nd2.nitro < nitroBeforeBoost, "Active nitro drains tank smoothly");
-  assert.ok(peakNitroV > gtCar.top * 3.1, `Nitro exceeds 3.1x base top speed (${peakNitroV.toFixed(1)} vs ${(gtCar.top * 3.1).toFixed(1)})`);
+  assert.ok(peakNitroV > raceTopSpeed(gtCar.top) * 1.12, `Nitro lifts the car well past its race top speed (${peakNitroV.toFixed(1)} vs ${raceTopSpeed(gtCar.top).toFixed(1)})`);
   assert.ok(nd2.h > hBeforeNitroLeft + 0.18, `Car turns LEFT smoothly while Nitro is active (dH=${(nd2.h - hBeforeNitroLeft).toFixed(2)})`);
 
   // KeyX instant toggle ON -> release X -> W+A steers left cleanly while latched -> 2nd KeyX press turns OFF
@@ -1367,6 +1369,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   for (let i = 0; i < 90 * 3.1; i++) ndTap.step(dt, {});
   for (let i = 0; i < 90 * 1.6; i++) ndTap.step(dt, { up: true });
   const hTapStart = ndTap.h;
+  ndTap.nitro = 0.45;
   for (let i = 0; i < 5; i++) ndTap.step(dt, { up: true, nitroToggleKey: true }); // tap X ON
   for (let i = 0; i < 55; i++) ndTap.step(dt, { up: true, left: true }); // release X & steer W+A freely
   assert.equal(ndTap.nitroLatched, true, "Tapping KeyX toggles Nitro latch ON immediately");
@@ -1394,6 +1397,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
   // Verify ~2.65x reverse speed in race mode on clear straightaway
   const ndRev = new Drive(sprintCourse, gtCar);
+  ndRev.traffic.length = 0; // rivals would rear-end the reversing car
   for (let i = 0; i < 90 * 3.1; i++) ndRev.step(dt, {});
   for (let i = 0; i < 90 * 2.6; i++) ndRev.step(dt, { up: true });
   ndRev.v = 0;

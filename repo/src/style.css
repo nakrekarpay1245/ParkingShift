@@ -150,6 +150,8 @@ kbd { display: inline-grid; place-items: center; min-width: 28px; height: 28px; 
 .feats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
 .feat { display: flex; flex-direction: column; align-items: center; min-width: 58px; font-size: 13px; }
 .feat.no { filter: grayscale(1); opacity: 0.45; }
+.ntag { display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 99px; background: var(--lime); border: 2px solid var(--ink); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.ntag.no { background: var(--cream); filter: grayscale(1); opacity: 0.7; }
 .blurb { margin-top: 10px; font-size: 13px; font-weight: 600; line-height: 1.45; user-select: text; }
 .blurb b { display: block; font-weight: 800; }
 .ups { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
@@ -264,6 +266,13 @@ kbd { display: inline-grid; place-items: center; min-width: 28px; height: 28px; 
 .countdown b.go { color: var(--lime); }
 .intro { position: absolute; left: 50%; top: 22%; translate: -50%; display: flex; flex-direction: column; align-items: center; padding: 12px 24px; background: var(--cream); border: 4px solid var(--ink); border-radius: 26px; box-shadow: var(--drop); font-size: 22px; animation: intro 2.4s both; }
 .coach { position: absolute; width: 0; height: 0; z-index: 4; }
+.nose { display: flex; align-items: center; gap: 8px; padding: 2px 14px 2px 8px; border: 3px solid var(--ink); border-radius: 99px; box-shadow: 0 3px 0 var(--ink); background: var(--tomato); color: var(--paper); font-size: 15px; }
+.nose.almost { background: var(--mustard); color: var(--ink); }
+.nose.ok { background: var(--lime); color: var(--ink); }
+.nose .body { fill: var(--cream); stroke: var(--ink); stroke-width: 2.5; }
+.nose .front { fill: #2d9e6b; stroke: var(--ink); stroke-width: 2; }
+.intro.nose-intro { flex-direction: column; gap: 2px; width: min(440px, 80vw); text-align: center; animation: intro 8s both; pointer-events: none; }
+.nose-intro p { font-size: 14px; font-weight: 700; line-height: 1.35; margin-top: 4px; }
 .coach .hand { position: absolute; left: -25px; top: -6px; animation: tap 1s ease-in-out infinite; filter: drop-shadow(0 4px 0 rgb(42 29 53 / 0.45)); }
 .coach .what { position: absolute; bottom: 72px; left: 0; translate: -50%; display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--lime); border: 3px solid var(--ink); border-radius: 18px; box-shadow: 0 4px 0 var(--ink); animation: pop 0.3s var(--spring); white-space: nowrap; }
 .coach.below .hand { top: 0; }
@@ -524,6 +533,8 @@ noscript { position: fixed; inset: 0; z-index: 60; display: grid; place-items: c
 #tach-zone { background: #2d9e6b; }
 #tach-needle { width: 6px; margin-left: -3px; background: #2a1d35; }
 .tach.go .dial { box-shadow: 0 0 0 4px #2d9e6b; }
+.tach.staging .dial { height: 40px; }
+.tach.over .dial { box-shadow: 0 0 0 4px #d9463e; }
 .tach span { justify-self: center; min-height: 22px; font-weight: 800; color: #fffaf0; text-shadow: 0 2px 0 #2a1d35, 0 0 6px #2a1d35; }
 .pads.drag [data-touch="down"] { display: none; }
 .pads.drag .pedal.shift { width: 96px; height: 96px; background: var(--mustard); }

@@ -41,7 +41,7 @@ export function initRaceRacerState(t, spec, mass, track) {
     pitch: 0,
     roll: 0,
     wheelRot: 0,
-    nitro: 0.4,
+    nitro: t.nitro ?? 0.25,
     nitroActive: false,
     driftIntensity: 0,
     splineIdx: q ? q.idx : 0,

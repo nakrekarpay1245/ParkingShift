@@ -1,4 +1,5 @@
 // Drag racing: rev for the launch, shift in the green band, save the nitro for a high gear.
+// On the start line the throttle (gas, Space or either right pedal) raises the revs and letting go drops them.
 // Player and rival run through the same function; a rival only differs in its car figures and habits.
 
 import { MEASURED } from "./measured.js";
@@ -8,28 +9,44 @@ const PULL = [1.25, 1.02, 0.84, 0.7, 0.58];
 export const LAUNCH = 0.68; // centre of the green rev band
 export const SHIFT_PERFECT = [0.86, 0.95];
 export const SHIFT_GOOD = 0.76;
+export const REV_UP = 0.6; // rev per second while held on the start line
+export const REV_DOWN = 0.55; // and while released
+export const REV_CALM = 0.5; // inside the green band the needle moves at this share of the speed
+export const SHIFT_GRACE = 0.8; // s after the green in which a tap is still "revving", not a gear change
+
+/** [low, high] of the green launch band; the gauge draws exactly this. */
+export const launchZone = (race) => [LAUNCH - race.window, LAUNCH + race.window];
+export const inLaunchZone = (rev, race) => rev >= launchZone(race)[0] && rev <= launchZone(race)[1];
+
+export function stepRev(rev, held, race, dt) {
+  const rate = (held ? REV_UP : -REV_DOWN) * (inLaunchZone(rev, race) ? REV_CALM : 1);
+  return Math.max(0, Math.min(1, rev + rate * dt));
+}
+// Time stretch of the whole drag: acceleration is this many times weaker and every physics timer this much
+// longer, so needle, gears and shift windows play out in slow enough motion to hit by hand.
+export const DRAG_SLOW = 5.2;
 
 export const DRAG_RACES = [
-  { id: "isinma", name: "Isınma Turu", dist: 200, window: 0.17, lesson: "Vites: ibre yeşildeyken geç.", idea: "Geniş yeşil bant, yavaş rakip.", diff: 1,
-    rival: { name: "Emekli Nuri", line: "Acelem yok evladım.", model: "retro", color: "#4e8fb0", accel: 4.26, top: 8.95, reaction: 0.9, rev: 0.45, shifts: [0.99, 0.99, 0.99, 0.99] } },
-  { id: "kalkis", name: "Kalkış Dersi", dist: 130, window: 0.1, lesson: "Kalkış: devri yeşilde tut.", idea: "Kısa mesafe, her şey kalkışta.", diff: 1,
-    rival: { name: "Çaycı Selim", line: "Çaylar soğumadan dönerim.", model: "nova", color: "#e07a3f", accel: 4.54, top: 9.7, reaction: 0.45, rev: 0.84, shifts: [0.9, 0.9, 0.9, 0.9] } },
-  { id: "kurye", name: "Kurye Ece", dist: 280, window: 0.1, lesson: "Hızlı çıkan rakip sonradan yakalanır.", idea: "Yıldırım kalkış, zayıf üst vites.", diff: 2,
-    rival: { name: "Kurye Ece", line: "Paket bekliyor!", model: "buggy", color: "#d8432f", accel: 5.71, top: 9.17, reaction: 0.2, rev: 0.68, shifts: [0.9, 0.9, 0.78, 0.74] } },
-  { id: "uzun", name: "Uzun Düzlük", dist: 440, window: 0.1, lesson: "Uzun yarışta her vites sayılır.", idea: "Ağır başlayan, sonu güçlü rakip.", diff: 2,
-    rival: { name: "Kamyoncu Rıza", line: "Ben ısınınca görürsün.", model: "pickup", color: "#1f7a76", accel: 3.97, top: 10.96, reaction: 0.55, rev: 0.55, shifts: [0.93, 0.93, 0.93, 0.93] } },
-  { id: "kralice", name: "Panayır Kraliçesi", dist: 320, window: 0.085, milestone: true, lesson: "Kusursuz sürüş şart.", idea: "Bölüm sonu: her vitesi temiz atan rakip.", diff: 3,
-    rival: { name: "Kraliçe Nazlı", line: "Lunaparkın tacı bende.", model: "roadster", color: "#6b3f78", accel: 6.22, top: 12, reaction: 0.3, rev: 0.7, shifts: [0.9, 0.9, 0.91, 0.9] } },
-  { id: "nitro", name: "Nitro Şişesi", dist: 380, window: 0.09, nitro: 1, lesson: "Nitro: 3. vitesten sonra bas.", idea: "Tek şişe; erken basan patinaj çeker.", diff: 3,
-    rival: { name: "Tüpçü Kerem", line: "Gazı ben satarım!", model: "muscle", color: "#f08a24", accel: 6.31, top: 12.02, reaction: 0.35, rev: 0.66, shifts: [0.9, 0.92, 0.9, 0.9], nitroGear: 2 } },
-  { id: "islak", name: "Islak Asfalt", dist: 280, window: 0.055, weather: "rain", nitro: 1, lesson: "Yağmurda yeşil bant daralır.", idea: "Kalkışta patinaj tehlikesi.", diff: 3,
-    rival: { name: "Yağmurcu Derya", line: "Şemsiyeye gerek yok.", model: "drift_s15", color: "#38a3f1", accel: 6.48, top: 12.15, reaction: 0.3, rev: 0.69, shifts: [0.91, 0.9, 0.9, 0.88], nitroGear: 4 } },
-  { id: "yokus", name: "Sanayi Yokuşu", dist: 300, window: 0.085, slope: 1.6, nitro: 1, lesson: "Yokuşta erken vites boğar.", idea: "Yerçekimi karşıda; geç vites.", diff: 4,
-    rival: { name: "Dağcı Mert", line: "Yokuş benim evim.", model: "safari_4x4", color: "#2d9e6b", accel: 7.19, top: 11.92, reaction: 0.32, rev: 0.67, shifts: [0.93, 0.93, 0.92, 0.93], nitroGear: 3 } },
-  { id: "goz", name: "Göz Kırpma", dist: 90, window: 0.06, lesson: "Saf refleks ve kalkış.", idea: "Doksan metre; vites hatası affedilmez.", diff: 4,
-    rival: { name: "Şimşek Ayla", line: "Gözünü kırpma.", model: "kart", color: "#f7bd2c", accel: 7.09, top: 11.52, reaction: 0.16, rev: 0.7, shifts: [0.9, 0.9, 0.9, 0.9] } },
-  { id: "baron", name: "Gece Baronu", dist: 560, window: 0.065, weather: "night", nitro: 2, milestone: true, lesson: "Kalkış, vites ve iki nitro.", idea: "Final: uzun gece düellosu.", diff: 5,
-    rival: { name: "Baron", line: "Gece bana aittir.", model: "hyper", color: "#2a1d35", accel: 7.73, top: 14.15, reaction: 0.25, rev: 0.69, shifts: [0.91, 0.91, 0.91, 0.91], nitroGear: 3 } },
+  { id: "isinma", name: "Isınma Turu", dist: 500, window: 0.2, lesson: "Vites: ibre yeşildeyken geç.", idea: "Geniş yeşil bant, yavaş rakip.", diff: 1,
+    rival: { name: "Emekli Nuri", line: "Acelem yok evladım.", model: "retro", color: "#4e8fb0", accel: 4.44, top: 9.33, reaction: 0.9, rev: 0.45, shifts: [0.99, 0.99, 0.99, 0.99] } },
+  { id: "kalkis", name: "Kalkış Dersi", dist: 340, window: 0.15, lesson: "Kalkış: devri yeşilde tut.", idea: "Kısa mesafe, her şey kalkışta.", diff: 1,
+    rival: { name: "Çaycı Selim", line: "Çaylar soğumadan dönerim.", model: "nova", color: "#e07a3f", accel: 5.11, top: 10.92, reaction: 0.45, rev: 0.84, shifts: [0.9, 0.9, 0.9, 0.9] } },
+  { id: "kurye", name: "Kurye Ece", dist: 700, window: 0.15, lesson: "Hızlı çıkan rakip sonradan yakalanır.", idea: "Yıldırım kalkış, zayıf üst vites.", diff: 2,
+    rival: { name: "Kurye Ece", line: "Paket bekliyor!", model: "buggy", color: "#d8432f", accel: 5.56, top: 8.92, reaction: 0.2, rev: 0.68, shifts: [0.9, 0.9, 0.78, 0.74] } },
+  { id: "uzun", name: "Uzun Düzlük", dist: 1100, window: 0.15, lesson: "Uzun yarışta her vites sayılır.", idea: "Ağır başlayan, sonu güçlü rakip.", diff: 2,
+    rival: { name: "Kamyoncu Rıza", line: "Ben ısınınca görürsün.", model: "pickup", color: "#1f7a76", accel: 3.93, top: 10.84, reaction: 0.55, rev: 0.55, shifts: [0.93, 0.93, 0.93, 0.93] } },
+  { id: "kralice", name: "Panayır Kraliçesi", dist: 800, window: 0.14, milestone: true, lesson: "Kusursuz sürüş şart.", idea: "Bölüm sonu: her vitesi temiz atan rakip.", diff: 3,
+    rival: { name: "Kraliçe Nazlı", line: "Lunaparkın tacı bende.", model: "roadster", color: "#6b3f78", accel: 6.21, top: 11.98, reaction: 0.3, rev: 0.7, shifts: [0.9, 0.9, 0.91, 0.9] } },
+  { id: "nitro", name: "Nitro Şişesi", dist: 950, window: 0.14, nitro: 1, lesson: "Nitro: 3. vitesten sonra bas.", idea: "Tek şişe; erken basan patinaj çeker.", diff: 3,
+    rival: { name: "Tüpçü Kerem", line: "Gazı ben satarım!", model: "muscle", color: "#f08a24", accel: 6.28, top: 11.97, reaction: 0.35, rev: 0.66, shifts: [0.9, 0.92, 0.9, 0.9], nitroGear: 2 } },
+  { id: "islak", name: "Islak Asfalt", dist: 700, window: 0.12, weather: "rain", nitro: 1, lesson: "Yağmurda yeşil bant daralır.", idea: "Kalkışta patinaj tehlikesi.", diff: 3,
+    rival: { name: "Yağmurcu Derya", line: "Şemsiyeye gerek yok.", model: "drift_s15", color: "#38a3f1", accel: 6.53, top: 12.25, reaction: 0.3, rev: 0.69, shifts: [0.91, 0.9, 0.9, 0.88], nitroGear: 4 } },
+  { id: "yokus", name: "Sanayi Yokuşu", dist: 750, window: 0.14, slope: 1.6, nitro: 1, lesson: "Yokuşta erken vites boğar.", idea: "Yerçekimi karşıda; geç vites.", diff: 4,
+    rival: { name: "Dağcı Mert", line: "Yokuş benim evim.", model: "safari_4x4", color: "#2d9e6b", accel: 7.1, top: 11.77, reaction: 0.32, rev: 0.67, shifts: [0.93, 0.93, 0.92, 0.93], nitroGear: 3 } },
+  { id: "goz", name: "Göz Kırpma", dist: 240, window: 0.12, lesson: "Saf refleks ve kalkış.", idea: "Kısacık mesafe; vites hatası affedilmez.", diff: 4,
+    rival: { name: "Şimşek Ayla", line: "Gözünü kırpma.", model: "kart", color: "#f7bd2c", accel: 6.94, top: 11.28, reaction: 0.16, rev: 0.7, shifts: [0.9, 0.9, 0.9, 0.9] } },
+  { id: "baron", name: "Gece Baronu", dist: 1400, window: 0.125, weather: "night", nitro: 2, milestone: true, lesson: "Kalkış, vites ve iki nitro.", idea: "Final: uzun gece düellosu.", diff: 5,
+    rival: { name: "Baron", line: "Gece bana aittir.", model: "hyper", color: "#2a1d35", accel: 7.73, top: 14.16, reaction: 0.25, rev: 0.69, shifts: [0.91, 0.91, 0.91, 0.91], nitroGear: 3 } },
 ];
 
 for (const r of DRAG_RACES) r.par = MEASURED.drag[r.id] ?? 99;
@@ -42,36 +59,36 @@ export function newRunner() {
 export function stepRunner(s, input, car, race, go, dt) {
   const events = [];
   if (!go) {
-    s.rev = Math.max(0, Math.min(1, s.rev + (input.gas ? 1.1 : -1.0) * dt));
+    s.rev = stepRev(s.rev, input.gas, race, dt);
     s.rpm = s.rev;
     return events;
   }
   if (!s.launch) {
     const off = s.rev - LAUNCH;
-    s.launch = Math.abs(off) <= race.window ? "perfect" : off > 0 ? "spin" : "bog";
-    if (s.launch === "perfect") { s.boost = 1.35; s.boostT = 1.3; }
-    else if (s.launch === "spin") { s.boost = 0.4; s.boostT = 0.5 + off * 2.6; }
-    else { s.boost = 0.6; s.boostT = 0.4 - off * 1.5; }
+    s.launch = inLaunchZone(s.rev, race) ? "perfect" : off > 0 ? "spin" : "bog";
+    if (s.launch === "perfect") { s.boost = 1.35; s.boostT = 1.3 * DRAG_SLOW; }
+    else if (s.launch === "spin") { s.boost = 0.4; s.boostT = (0.5 + off * 2.6) * DRAG_SLOW; }
+    else { s.boost = 0.6; s.boostT = (0.4 - off * 1.5) * DRAG_SLOW; }
     events.push(s.launch);
   }
   if (s.finish !== null) return events;
   s.t += dt;
   const V = car.top * 2.8;
-  if (input.shift && s.gear < GEARS.length - 1 && s.cut <= 0) {
+  if (input.shift && s.t >= SHIFT_GRACE && s.gear < GEARS.length - 1 && s.cut <= 0) {
     const r = s.rpm;
     s.lastShift = r >= SHIFT_PERFECT[0] && r <= SHIFT_PERFECT[1] ? "perfect" : r >= SHIFT_GOOD ? "good" : "early";
-    if (s.lastShift === "perfect") { s.boost = 1.22; s.boostT = 0.7; s.perfect++; }
-    if (s.lastShift === "early") { s.boost = 0.55; s.boostT = 0.3 + (SHIFT_GOOD - r); s.bad++; }
+    if (s.lastShift === "perfect") { s.boost = 1.22; s.boostT = 0.7 * DRAG_SLOW; s.perfect++; }
+    if (s.lastShift === "early") { s.boost = 0.55; s.boostT = (0.3 + (SHIFT_GOOD - r)) * DRAG_SLOW; s.bad++; }
     s.gear++;
-    s.cut = 0.14;
+    s.cut = 0.14 * DRAG_SLOW;
     events.push(s.lastShift);
   }
   if (input.nitro && s.nitro > 0 && s.nitroT <= 0) {
     s.nitro--;
-    s.nitroT = 1.8;
+    s.nitroT = 1.8 * DRAG_SLOW;
     events.push("nitro");
     // Too much power for a low gear: the tyres give up.
-    if (s.gear < 2) { s.boost = 0.3; s.boostT = 1.4; events.push("spin"); }
+    if (s.gear < 2) { s.boost = 0.3; s.boostT = 1.4 * DRAG_SLOW; events.push("spin"); }
   }
   s.cut = Math.max(0, s.cut - dt);
   s.boostT = Math.max(0, s.boostT - dt);
@@ -84,7 +101,7 @@ export function stepRunner(s, input, car, race, go, dt) {
   if (s.cut > 0) a = 0;
   a -= (race.slope || 0) + 0.0011 * s.v * s.v;
   s.spin = s.boostT > 0 && s.boost < 0.5 ? 1 : 0;
-  s.v = Math.max(0, Math.min(s.v + a * dt, gearTop));
+  s.v = Math.max(0, Math.min(s.v + (a / DRAG_SLOW) * dt, gearTop));
   s.x += s.v * dt;
   s.rev = r;
   if (s.x >= race.dist) { s.finish = s.t - (s.x - race.dist) / Math.max(1, s.v); events.push("finish"); }
@@ -170,7 +187,7 @@ export function stepDrag(d, dt, keys) {
   const go = d.countdown <= 0;
   const shiftBtn = Boolean(keys.shift || keys.brake), nitroBtn = Boolean(keys.nitro || keys.nitroHold || keys.nitroToggleKey);
   const me = dg.me, them = dg.rival;
-  const mine = stepRunner(me, { gas: keys.up, shift: shiftBtn && !dg.prevShift, nitro: nitroBtn && !dg.prevNitro }, d.car, race, go, dt);
+  const mine = stepRunner(me, { gas: keys.up || (!go && shiftBtn), shift: shiftBtn && !dg.prevShift, nitro: nitroBtn && !dg.prevNitro }, d.car, race, go, dt);
   dg.prevShift = shiftBtn;
   dg.prevNitro = nitroBtn;
   stepRunner(them, rivalInput(them, race.rival, d.countdown, dg.runTime), race.rival, race, go, dt);

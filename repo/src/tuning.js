@@ -20,6 +20,13 @@ export const RIM_STYLES = [
   { id: "lime", name: "Lime Pist", hex: "#c9f249", price: 240 },
 ];
 
+// Race nitro: entry-class cars (tier 1) and heavy work vehicles have no bottle at all.
+const HEAVY_MODELS = new Set(["truck", "semi", "bus", "fire", "tow", "forklift", "tractor"]);
+export const hasNitro = (car) => (car.tier || 1) >= 2 && !HEAVY_MODELS.has(car.model);
+/** Nitro is earned: it starts empty, real slides on the road fill it and so does passing a rival. */
+export const NITRO_DRIFT_GAIN = 0.11; // tank per second of sliding, times slide intensity
+export const NITRO_PASS_GAIN = 0.12; // once per rival per lap
+
 export const UPGRADE_DEFS = [
   {
     key: "engine",

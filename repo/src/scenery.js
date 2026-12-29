@@ -1,6 +1,7 @@
 import * as T from "three";
 import { Effects } from "./vfx.js";
 import { parkingState } from "./assist.js";
+import { buildFacingCues } from "./facing.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
   box,
@@ -1341,14 +1342,6 @@ export class View3D {
       const gPlane = new T.Mesh(new T.PlaneGeometry(g.width, g.length), this.goalPadMat);
       gPlane.rotation.x = -Math.PI / 2;
       this.goalGroup.add(gPlane);
-      if (g.oneWay) {
-        const arrow = new T.Shape();
-        [[-0.3, -1.6], [0.3, -1.6], [0.3, 0.5], [0.85, 0.5], [0, 1.9], [-0.85, 0.5], [-0.3, 0.5]].forEach(([x, y], k) => (k ? arrow.lineTo(x, y) : arrow.moveTo(x, y)));
-        const mesh = new T.Mesh(new T.ShapeGeometry(arrow), new T.MeshBasicMaterial({ color: "#fffaf0", side: T.DoubleSide }));
-        mesh.rotation.x = Math.PI / 2;
-        mesh.position.y = 0.07;
-        this.goalGroup.add(mesh);
-      }
       for (const s of [-1, 1]) {
         box(this.goalGroup, 0.14, 0.06, g.length, s * (g.width / 2), 0.02, 0, this.goalPadMat);
         box(this.goalGroup, g.width, 0.06, 0.14, 0, 0.02, s * (g.length / 2), this.goalPadMat);
@@ -1657,6 +1650,9 @@ export class View3D {
       this.savedMaterials.push(...this.car.lights.materials);
     }
 
+    this.facing = showGoalPad && g.oneWay ? buildFacingCues(scene, course, car, this.car.vehicle) : null;
+    if (this.facing) this.savedMaterials.push(...this.facing.materials);
+
     // Valet waypoints + repair station + articulated trailer + ghost car + rain
     this.dynValet = (course.valetPoints || []).map((vp) => {
       const vg = new T.Group();
@@ -1941,6 +1937,7 @@ export class View3D {
         : null,
       this.reducedMotion ? 0 : this.clock,
     );
+    this.facing?.update(drive, this.reducedMotion ? 0 : this.clock);
     this.fx.guide(
       drive,
       drive.mode === "park" && drive.status === "run"
@@ -3030,6 +3027,23 @@ export class View2D {
       }
     }
     p.restore();
+    if (g?.oneWay && c.mode !== "race") {
+      // Flat fallback for the direction cues: big arrow on the bay, green nose mark on the car.
+      const mark = (x, z, h, size, color) => {
+        p.save();
+        p.translate(x, z);
+        p.rotate(-h);
+        p.fillStyle = color;
+        p.beginPath();
+        p.moveTo(0, size);
+        p.lineTo(size * 0.7, -size * 0.3);
+        p.lineTo(-size * 0.7, -size * 0.3);
+        p.fill();
+        p.restore();
+      };
+      mark(g.x, g.z, g.h, 1.7, "rgba(255,210,58,.85)");
+      mark(d.x + Math.sin(d.h) * 1.3, d.z + Math.cos(d.h) * 1.3, d.h, 0.8, "#2ee65a");
+    }
   }
   hit() {}
   setOptions() {}

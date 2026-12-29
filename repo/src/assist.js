@@ -15,8 +15,10 @@ export function parkingState(drive) {
     const l = local(p.x, p.z);
     if (Math.abs(l.x) <= g.width / 2 + 0.02 && Math.abs(l.z) <= g.length / 2 + 0.02) inside++;
   }
-  // Either direction counts, so fold the heading error into 0..90 degrees.
-  const angle = (Math.asin(Math.min(1, Math.abs(Math.sin(drive.h - g.h)))) * 180) / Math.PI;
+  // Where either direction counts, fold the heading error into 0..90 degrees; otherwise keep 0..180.
+  const angle = g.oneWay
+    ? (Math.acos(Math.max(-1, Math.min(1, Math.cos(drive.h - g.h)))) * 180) / Math.PI
+    : (Math.asin(Math.min(1, Math.abs(Math.sin(drive.h - g.h)))) * 180) / Math.PI;
   const c = local(drive.x, drive.z);
   const offset = Math.hypot(c.x, c.z);
   const speedOk = Math.abs(drive.v) < (drive.noBrakes ? 0.44 : 0.28);

@@ -66,11 +66,11 @@ Sıra doğrusaldır. ★ park, ★ temassız, ★ hedef süre. 🏁 = bölüm so
 
 | # | Pist | Fikir | Yeni ders | Zorluk | Açılış (park) | Tur | Uzunluk (m) | Hedef (sn) | Test aracı (yükseltme) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Midye Koyu | Geniş koy halkası ve tek bir keskin burun. Virajdan önce fren. | Virajdan önce fren; drift nitro doldurur. | 1 | 5 | 2 | 488 | 45,8 | volt +1 |
-| 2 | Pazar Kestirmesi | Sokak köşeleri ve sıkışık bir şikan. Geç fren yerleri sollama fırsatı. | Dik köşelerde geç fren ile sollama. | 2 | 10 | 2 | 602 | 52,9 | nova +1 |
-| 3 | Testere Boğazı | Üç dişli boğaz: firketeler arasında kısa düzlükler. Drift burada nitro doldurur. | Art arda firketeler: drift zinciri. | 3 | 16 | 2 | 900 | 66,9 | drift_s15 +1 |
-| 4 | Gece Köprüsü | İki upuzun düzlük, iki firkete. Nitroyu sollamaya sakla. | Nitroyu uzun düzlükte sollamaya saklamak. | 4 | 22 | 2 | 892 | 52,9 | wrc_rally +1 |
-| 5 | Karlı Zirve | Yağmurlu dağ pisti: yonca virajları, dar boğaz, uzun iniş. Şampiyonluk yarışı. | Yağmurda çizgi ve fren; üç tur. | 5 | 28 | 3 | 832 | 87,3 | gt +2 |
+| 1 | Midye Koyu | Geniş koy halkası ve tek bir keskin burun. Virajdan önce fren. | Virajdan önce fren; drift nitro doldurur. | 1 | 5 | 2 | 488 | 44,7 | volt +1 |
+| 2 | Pazar Kestirmesi | Sokak köşeleri ve sıkışık bir şikan. Geç fren yerleri sollama fırsatı. | Dik köşelerde geç fren ile sollama. | 2 | 10 | 2 | 602 | 51,7 | nova +1 |
+| 3 | Testere Boğazı | Üç dişli boğaz: firketeler arasında kısa düzlükler. Drift burada nitro doldurur. | Art arda firketeler: drift zinciri. | 3 | 16 | 2 | 900 | 66,5 | drift_s15 +1 |
+| 4 | Gece Köprüsü | İki upuzun düzlük, iki firkete. Nitroyu sollamaya sakla. | Nitroyu uzun düzlükte sollamaya saklamak. | 4 | 22 | 2 | 892 | 56,9 | wrc_rally +1 |
+| 5 | Karlı Zirve | Yağmurlu dağ pisti: yonca virajları, dar boğaz, uzun iniş. Şampiyonluk yarışı. | Yağmurda çizgi ve fren; üç tur. | 5 | 28 | 3 | 832 | 86 | gt +2 |
 
 ## Drag (10)
 
@@ -78,16 +78,16 @@ Sıra doğrusaldır. ★ park, ★ temassız, ★ hedef süre. 🏁 = bölüm so
 
 | # | Yarış | Rakip | Fikir | Yeni ders | Zorluk | Mesafe (m) | Hedef (sn) | Test aracı (yükseltme) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Isınma Turu | Emekli Nuri | Geniş yeşil bant, yavaş rakip. | Vites: ibre yeşildeyken geç. | 1 | 200 | 9 | volt +0 |
-| 2 | Kalkış Dersi | Çaycı Selim | Kısa mesafe, her şey kalkışta. | Kalkış: devri yeşilde tut. | 1 | 130 | 6,45 | volt +0 |
-| 3 | Kurye Ece | Kurye Ece | Yıldırım kalkış, zayıf üst vites. | Hızlı çıkan rakip sonradan yakalanır. | 2 | 280 | 11,92 | volt +0 |
-| 4 | Uzun Düzlük | Kamyoncu Rıza | Ağır başlayan, sonu güçlü rakip. | Uzun yarışta her vites sayılır. | 2 | 440 | 16,59 | volt +1 |
-| 5 | Panayır Kraliçesi 🏁 | Kraliçe Nazlı | Bölüm sonu: her vitesi temiz atan rakip. | Kusursuz sürüş şart. | 3 | 320 | 10,88 | nova +1 |
-| 6 | Nitro Şişesi | Tüpçü Kerem | Tek şişe; erken basan patinaj çeker. | Nitro: 3. vitesten sonra bas. | 3 | 380 | 12,42 | nova +1 |
-| 7 | Islak Asfalt | Yağmurcu Derya | Kalkışta patinaj tehlikesi. | Yağmurda yeşil bant daralır. | 3 | 280 | 9,5 | nova +1 |
-| 8 | Sanayi Yokuşu | Dağcı Mert | Yerçekimi karşıda; geç vites. | Yokuşta erken vites boğar. | 4 | 300 | 10,21 | nova +1 |
-| 9 | Göz Kırpma | Şimşek Ayla | Doksan metre; vites hatası affedilmez. | Saf refleks ve kalkış. | 4 | 90 | 4,17 | nova +1 |
-| 10 | Gece Baronu 🏁 | Baron | Final: uzun gece düellosu. | Kalkış, vites ve iki nitro. | 5 | 560 | 15,23 | drift_s15 +1 |
+| 1 | Isınma Turu | Emekli Nuri | Geniş yeşil bant, yavaş rakip. | Vites: ibre yeşildeyken geç. | 1 | 500 | 26,99 | volt +0 |
+| 2 | Kalkış Dersi | Çaycı Selim | Kısa mesafe, her şey kalkışta. | Kalkış: devri yeşilde tut. | 1 | 340 | 21,15 | volt +0 |
+| 3 | Kurye Ece | Kurye Ece | Yıldırım kalkış, zayıf üst vites. | Hızlı çıkan rakip sonradan yakalanır. | 2 | 700 | 34,28 | volt +0 |
+| 4 | Uzun Düzlük | Kamyoncu Rıza | Ağır başlayan, sonu güçlü rakip. | Uzun yarışta her vites sayılır. | 2 | 1100 | 45,86 | volt +1 |
+| 5 | Panayır Kraliçesi 🏁 | Kraliçe Nazlı | Bölüm sonu: her vitesi temiz atan rakip. | Kusursuz sürüş şart. | 3 | 800 | 31,2 | nova +1 |
+| 6 | Nitro Şişesi | Tüpçü Kerem | Tek şişe; erken basan patinaj çeker. | Nitro: 3. vitesten sonra bas. | 3 | 950 | 34,5 | nova +1 |
+| 7 | Islak Asfalt | Yağmurcu Derya | Kalkışta patinaj tehlikesi. | Yağmurda yeşil bant daralır. | 3 | 700 | 27,21 | nova +1 |
+| 8 | Sanayi Yokuşu | Dağcı Mert | Yerçekimi karşıda; geç vites. | Yokuşta erken vites boğar. | 4 | 750 | 29,33 | nova +1 |
+| 9 | Göz Kırpma | Şimşek Ayla | Kısacık mesafe; vites hatası affedilmez. | Saf refleks ve kalkış. | 4 | 240 | 14,68 | nova +1 |
+| 10 | Gece Baronu 🏁 | Baron | Final: uzun gece düellosu. | Kalkış, vites ve iki nitro. | 5 | 1400 | 40,97 | drift_s15 +1 |
 
 ## Eğri ve ekonomi
 

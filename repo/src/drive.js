@@ -1,6 +1,8 @@
 import { newRunner, stepDrag } from "./drag.js";
+import { hasNitro, NITRO_DRIFT_GAIN, NITRO_PASS_GAIN } from "./tuning.js";
 import { CARS, clamp } from "./course.js";
 import { initRaceRacerState, stepRaceAI } from "./race_ai.js";
+import { RACE_STEER, RACE_SPEED, RACE_NITRO_TOP, raceTopSpeed, raceSteerLock, parkSteerLock } from "./race_handling.js";
 
 const approach = (a, b, d) => (a < b ? Math.min(b, a + d) : Math.max(b, a - d));
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -230,7 +232,9 @@ export class Drive {
     this.tireSqueal = 0;
     this.wheelsLocked = false;
     this.wheelSpin = 0;
-    this.nitro = this.mode === "race" ? 0.45 : 0;
+    this.hasNitro = this.mode === "race" && hasNitro(car);
+    this.nitro = 0;
+    this._passes = {};
     this.nitroActive = false;
     this.nitroGain = 0;
     this.nitroLatched = false;
@@ -542,6 +546,30 @@ export class Drive {
     }
   }
 
+  onRoad() {
+    const track = this.course.race?.compiled;
+    if (!track) return true;
+    const q = track.queryXZ(this.x, this.z, this.splineIdx);
+    return q.onAsphalt || q.onShoulder;
+  }
+  /** Passing a rival (clearly behind it, then clearly ahead) earns a little nitro, once per lap each. */
+  rewardPasses(progress) {
+    if (!this.hasNitro) return;
+    for (const t of this.traffic) {
+      if (!t.isRacer) continue;
+      const p = (this._passes[t.id] ??= { behind: false, lap: 0 });
+      const lead = progress - (t.lapDist ?? 0);
+      if (lead < -2) p.behind = true;
+      else if (lead > 3 && p.behind) {
+        p.behind = false;
+        if (p.lap !== this.race.lap && Math.abs(this.v) > 9) {
+          p.lap = this.race.lap;
+          this.nitro = Math.min(1, this.nitro + NITRO_PASS_GAIN);
+          this.nitroGain = 0.32;
+        }
+      }
+    }
+  }
   activeTarget() {
     if (this.race) {
       return this.race.checkpoints[this.race.cpIndex] || this.course.goal;
@@ -1858,14 +1886,14 @@ export class Drive {
       let vLat = this.vx * rx0 + this.vz * rz0;
 
       const isRaceMode = this.mode === "race";
-      const raceSpeedMult = isRaceMode ? 2.65 : 1.0;
+      const raceSpeedMult = isRaceMode ? RACE_SPEED : 1.0;
       const raceAccelMult = isRaceMode ? 1.95 : 1.0;
       const raceBrakeMult = isRaceMode ? 1.7 : 1.0;
-      const effectiveTop = car.top * raceSpeedMult;
+      const effectiveTop = isRaceMode ? raceTopSpeed(car.top) : car.top;
       const effectiveRev = car.reverse * raceSpeedMult;
       const maxFwdSpeed =
         (isCreep ? Math.min(effectiveTop, 2.5) : effectiveTop) *
-        (this.nitroActive ? 1.34 : 1.0);
+        (this.nitroActive ? RACE_NITRO_TOP : 1.0);
       const maxRevSpeed = isCreep ? Math.min(effectiveRev, 1.8) : effectiveRev;
       const hardBraking =
         !this.noBrakes &&
@@ -1947,18 +1975,20 @@ export class Drive {
 
       // Smooth progressive power-steering slew & high-speed attenuation globally
       const baseSteerSpd = clamp((car.steerSpeed || 2.85) * 0.66, 1.55, 3.25);
+      const response = isRaceMode ? RACE_STEER : 1;
       const steerRate =
         dt *
+        response *
         (wheel ? baseSteerSpd : baseSteerSpd * 1.22) *
         (isCreep ? 1.08 : 1) *
         (onIce ? 0.8 : 1);
-      const speedSteerRatio = clamp(Math.abs(vLong) / Math.max(4, effectiveTop), 0, 1);
-      const highSpdDamp = isRaceMode
-        ? 1 - 0.44 * Math.pow(speedSteerRatio, 0.85)
-        : 1 - 0.3 * Math.pow(speedSteerRatio, 0.85);
+      // Park: full lock shrinks gently with speed. Race: see race_handling.js.
+      const steerLock = isRaceMode
+        ? raceSteerLock(car, vLong, effectiveGrip)
+        : parkSteerLock(car, vLong);
       const lockSteerPenalty = tireLocked && Math.abs(vLong) > 2.2 ? 0.45 : 1;
-      const targetSteer = wheel * car.steer * highSpdDamp * lockSteerPenalty;
-      const expStep = (targetSteer - this.steering) * (1 - Math.exp(-dt * (wheel ? 7.2 : 9.0)));
+      const targetSteer = wheel * steerLock * lockSteerPenalty;
+      const expStep = (targetSteer - this.steering) * (1 - Math.exp(-dt * response * (wheel ? 7.2 : 9.0)));
       this.steering += clamp(expStep, -steerRate, steerRate);
 
       let dH = this.airborne
@@ -1969,13 +1999,13 @@ export class Drive {
 
       const isHandbrakeDrift =
         !this.airborne && keys.brake && Math.abs(vLong) > 2.35;
-      const steerNorm = clamp(this.steering / Math.max(0.22, car.steer), -1, 1);
+      const steerNorm = clamp(this.steering / (isRaceMode ? Math.max(0.02, steerLock) : Math.max(0.22, car.steer)), -1, 1);
       if (!this.airborne && Math.abs(vLong) > 2.6 && Math.abs(steerNorm) > 0.06) {
         if (isHandbrakeDrift) {
-          dH += steerNorm * Math.sign(vLong) * 0.74 * dt;
+          dH += steerNorm * Math.sign(vLong) * 0.74 * response * dt;
           isDrifting = true;
         } else if (Math.abs(vLat) > 0.95 * effectiveGrip) {
-          dH += steerNorm * Math.sign(vLong) * 0.22 * (1 / Math.max(0.65, carGrip)) * dt;
+          dH += steerNorm * Math.sign(vLong) * 0.22 * response * (1 / Math.max(0.65, carGrip)) * dt;
           isDrifting = true;
         }
       }
@@ -2046,14 +2076,19 @@ export class Drive {
       this.tireSqueal = this.airborne
         ? 0
         : clamp((this.driftIntensity - 0.16) * 1.35, 0, 1);
+      // Only a real slide earns nitro: not locked brakes, wheelspin, crawling or grass.
       if (
-        this.mode === "race" &&
+        this.hasNitro &&
+        this.countdown <= 0 &&
         !this.airborne &&
         !this.nitroActive &&
-        this.driftIntensity > 0.3 &&
-        Math.abs(this.v) > 3.2
+        isDrifting &&
+        !tireLocked &&
+        Math.abs(steerNorm) > 0.2 &&
+        Math.abs(this.v) > 9 &&
+        this.onRoad()
       ) {
-        this.nitro = Math.min(1, this.nitro + 0.34 * this.driftIntensity * dt);
+        this.nitro = Math.min(1, this.nitro + NITRO_DRIFT_GAIN * this.driftIntensity * dt);
         this.nitroGain = 0.32;
       } else {
         this.nitroGain = Math.max(0, (this.nitroGain || 0) - dt);
@@ -2127,7 +2162,9 @@ export class Drive {
         this.airborne = true;
       }
 
-      if (this.y > sup.y + 0.015 || this.vy > 0) {
+      // Race only: a road falling away gently must not count as a jump, the wheel is dead in the air.
+      const glued = this.mode === "race" && this.vy <= 0 && this.y - sup.y < 0.35;
+      if ((this.y > sup.y + 0.015 || this.vy > 0) && !glued) {
         this.vy -= 14.5 * dt;
         this.y += this.vy * dt;
         if (this.y <= sup.y) {
@@ -3366,6 +3403,7 @@ export class Drive {
         if (t.isRacer && (t.lapDist ?? 0) > playerProg) ahead++;
       }
       r.rank = 1 + ahead;
+      this.rewardPasses(playerProg);
       return;
     }
 

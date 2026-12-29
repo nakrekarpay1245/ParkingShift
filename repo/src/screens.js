@@ -1,6 +1,6 @@
 // Full-screen menus. Markup only; app.js owns behaviour.
 import { CARS, courses, isUnlocked, starCount, completion, ORDER, formatTime } from "./course.js";
-import { PAINT_SWATCHES, RIM_STYLES, UPGRADE_DEFS } from "./tuning.js";
+import { PAINT_SWATCHES, RIM_STYLES, UPGRADE_DEFS, hasNitro } from "./tuning.js";
 import { buildCustomCourse } from "./editor.js";
 import { SIM_MODES, RACE_TRACKS, DRAG_RACES, raceLock, dragLock } from "./modes.js";
 import { CHAPTERS, fitsPark } from "./levels.js";
@@ -11,6 +11,9 @@ const INK = "#2a1d35";
 
 export const ib = (ic, label, attrs, cls = "") =>
   `<button class="ib ${cls}" ${attrs} aria-label="${label}" title="${label}">${icon(ic, 30)}</button>`;
+/** Shown wherever a car is picked, so nobody is surprised at the start line. */
+export const nitroTag = (car) =>
+  `<span class="ntag ${hasNitro(car) ? "" : "no"}">${icon("nitro", 14)}${hasNitro(car) ? "Nitro" : "Nitro yok"}</span>`;
 export const stars = (n, size = 16) =>
   `<span class="stars" role="img" aria-label="${n} yıldız">${[1, 2, 3].map((i) => icon("star", size, i <= n ? "on" : "off")).join("")}</span>`;
 export const dots = (n, max = 3) =>
@@ -108,7 +111,7 @@ export function setup() {
   <div class="tracks ${id}" role="radiogroup" aria-label="${name}">${list.join("")}</div>
   <p class="sheet-sub tip">${tip}</p>
   <button class="btn small" data-action="relearn">${icon("help", 24)}İpuçlarını yeniden göster</button>
-  </div><footer class="launch"><button class="btn car-pick" data-action="quickCar" aria-label="Araç değiştir: ${car.name}">${icon("car", 36)}<span>${car.name}</span></button><button class="btn go big" data-action="launchMode">${icon("play", 32)}Başla</button></footer></section>`;
+  </div><footer class="launch"><button class="btn car-pick" data-action="quickCar" aria-label="Araç değiştir: ${car.name}">${icon("car", 36)}<span>${car.name}</span>${id === "race" ? nitroTag(car) : ""}</button><button class="btn go big" data-action="launchMode">${icon("play", 32)}Başla</button></footer></section>`;
 }
 
 export function matches(c, cat) {
@@ -193,7 +196,7 @@ function garagePanel(car, base, mod, canTune) {
   const has = (ic, on, label) => `<span class="feat ${on ? "" : "no"}">${icon(ic, 30)}<small>${label}</small></span>`;
   const radius = car.wheelbase / Math.tan(car.steer);
   return `<div class="stats">${bar("speed", "Hız", Math.round(car.top * 3.6), " km/sa", car.top / 30)}${bar("accel", "İvme", comma(car.accel), "", car.accel / 11)}${bar("disc", "Fren", Math.round(car.brake * 10), "", car.brake / 14)}${bar("tire", "Tutuş", Math.round((car.grip || 1) * 100), "%", (car.grip || 1) / 1.3)}${bar("reverse", "Geri", Math.round(car.reverse * 3.6), " km/sa", car.reverse / 7)}${bar("turn", "Dönüş", comma(radius), " m", 2.6 / radius)}</div>
-  <div class="feats">${has("disc", car.abs, "ABS")}${has("bulb", car.lights, LIGHTS[car.lights || 0])}${has("sensor", car.sensors && car.sensors !== "none", SENSORS[car.sensors || "none"])}${has("snail", car.creepGear, "Yavaş vites")}${car.rearSteer ? has("turn", true, "Arka dümen") : ""}</div><p class="blurb"><b>${car.type}</b> ${car.blurb}</p>`;
+  <div class="feats">${has("nitro", hasNitro(car), hasNitro(car) ? "Yarış nitrosu" : "Nitro yok")}${has("disc", car.abs, "ABS")}${has("bulb", car.lights, LIGHTS[car.lights || 0])}${has("sensor", car.sensors && car.sensors !== "none", SENSORS[car.sensors || "none"])}${has("snail", car.creepGear, "Yavaş vites")}${car.rearSteer ? has("turn", true, "Arka dümen") : ""}</div><p class="blurb"><b>${car.type}</b> ${car.blurb}</p>`;
 }
 
 export function garage() {
@@ -223,7 +226,7 @@ export function garage() {
     .map(({ c, i }) => {
       const mine = save.owned.includes(c.id),
         act = save.car === c.id;
-      return `<button class="car-chip ${i === S.garageIndex ? "on" : ""} ${mine ? "" : "locked"}" data-car="${i}" aria-pressed="${i === S.garageIndex}" aria-label="${c.name}${mine ? "" : `, ${c.price} kredi`}"><i style="--c:${save.mods[c.id]?.paint || c.color}">${icon("car", 34)}</i><b>${c.name}</b><small>${act ? icon("check", 18) : mine ? "" : `${icon("lock", 16)}${num(c.price)}`}</small></button>`;
+      return `<button class="car-chip ${i === S.garageIndex ? "on" : ""} ${mine ? "" : "locked"}" data-car="${i}" aria-pressed="${i === S.garageIndex}" aria-label="${c.name}${mine ? "" : `, ${c.price} kredi`}"><i style="--c:${save.mods[c.id]?.paint || c.color}">${icon("car", 34)}</i><b>${c.name}</b>${nitroTag(c)}<small>${act ? icon("check", 18) : mine ? "" : `${icon("lock", 16)}${num(c.price)}`}</small></button>`;
     })
     .join("")}</div></div></section>`;
 }
@@ -255,5 +258,5 @@ export function editor() {
 
 export function carPicker() {
   const pool = S.save.freeplay ? CARS : CARS.filter((c) => S.save.owned.includes(c.id));
-  return `<div class="pick-grid">${pool.map((c) => `<button class="car-chip ${activeCar().id === c.id ? "on" : ""}" data-qcar="${c.id}" aria-pressed="${activeCar().id === c.id}"><i style="--c:${S.save.mods[c.id]?.paint || c.color}">${icon("car", 34)}</i><b>${c.name}</b><small>${icon("speed", 16)}${Math.round(c.top * 3.6)}</small></button>`).join("")}</div>`;
+  return `<div class="pick-grid">${pool.map((c) => `<button class="car-chip ${activeCar().id === c.id ? "on" : ""}" data-qcar="${c.id}" aria-pressed="${activeCar().id === c.id}"><i style="--c:${S.save.mods[c.id]?.paint || c.color}">${icon("car", 34)}</i><b>${c.name}</b>${nitroTag(c)}<small>${icon("speed", 16)}${Math.round(c.top * 3.6)}</small></button>`).join("")}</div>`;
 }

@@ -15,6 +15,7 @@ import { SIM_MODES, RACE_TRACKS, DRAG_RACES, makeRaceCourse, makeDragCourse, rac
 import { fitsPark } from "./levels.js";
 import { autoRun } from "./autodrive.js";
 import { Drive } from "./drive.js";
+import { raceTopSpeed } from "./race_handling.js";
 import { createView, View2D, roadArt, createGaragePreview } from "./scenery.js";
 import { Sound } from "./sound.js";
 import { icon } from "./icons.js";
@@ -35,7 +36,7 @@ import {
 } from "./state.js";
 import * as screens from "./screens.js";
 import * as popups from "./popups.js";
-import { hudMarkup, hudInsets, resetHud, updateHud as paintHud, coachTick, showIntro, drawMinimap, onHoldTick } from "./hud.js";
+import { hudMarkup, hudInsets, resetHud, updateHud as paintHud, updateTach, coachTick, showIntro, drawMinimap, onHoldTick } from "./hud.js";
 
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
@@ -556,6 +557,7 @@ function frame(ts) {
     if (on) S.view.renderBackupCam?.(backup, drive, dt);
   }
   updateHud();
+  if (drive.drag) updateTach(drive);
   coachTick(drive, dt, k);
   sound.drive(drive.v, drive.engineGas, drive.status === "run", drive.car, drive.tireSqueal, {
     braking: drive.braking,
@@ -565,15 +567,16 @@ function frame(ts) {
     drift: drive.driftIntensity,
     nitroActive: Boolean(drive.nitroActive),
     countdown: drive.countdown,
-    topScale: drive.mode === "park" ? 1 : 2.65,
+    topScale: drive.mode === "race" ? raceTopSpeed(drive.car.top) / drive.car.top : drive.mode === "park" ? 1 : 2.65,
     dt,
   });
   if (drive.status === "run" && !paused) anim = requestAnimationFrame(frame);
 }
 function updateHud(force = false) {
   const d = S.drive;
-  if (!d || (!force && Math.abs(d.time - lastHud) < 0.055)) return;
-  lastHud = d.time;
+  // worldTime, not time: the race clock stands still during the countdown and the HUD must not.
+  if (!d || (!force && Math.abs(d.worldTime - lastHud) < 0.055)) return;
+  lastHud = d.worldTime;
   paintHud(d);
 }
 
@@ -1249,7 +1252,7 @@ function init() {
     if (S.screen === "game" && drive?.status === "run") {
       if (
         (drive.mode !== "park" &&
-          (["KeyX", "ShiftLeft", "ShiftRight", "KeyN"].includes(e.code) || (!drive.simGear && e.code === "KeyE"))) ||
+          (["KeyX", "ShiftLeft", "ShiftRight", "KeyN"].includes(e.code) || (!drive.simGear && e.code === "KeyE") || (drive.mode === "drag" && e.code === "KeyQ"))) ||
         ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)
       ) {
         e.preventDefault();

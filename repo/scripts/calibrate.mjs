@@ -18,7 +18,7 @@ let src = readFileSync(new URL("../src/drag.js", import.meta.url), "utf8");
 for (const race of DRAG_RACES) {
   const { car: ref, margin } = DRAG_REF[race.id];
   const best = runDrag(race, car(ref)).me.finish;
-  let lo = 0.5, hi = 1.8, f = 1;
+  let lo = 0.4, hi = 2, f = 1;
   for (let i = 0; i < 30; i++) {
     f = (lo + hi) / 2;
     const rival = { ...race.rival, accel: race.rival.accel * f, top: race.rival.top * f };
@@ -27,7 +27,7 @@ for (const race of DRAG_RACES) {
   const accel = +(race.rival.accel * f).toFixed(2), top = +(race.rival.top * f).toFixed(2);
   const line = new RegExp(`(name: "${race.rival.name}"[^\\n]*accel: )[\\d.]+(, top: )[\\d.]+`);
   src = src.replace(line, `$1${accel}$2${top}`);
-  measured.drag[race.id] = +(best + 0.25).toFixed(2);
+  measured.drag[race.id] = +(best + 1).toFixed(2);
   console.log("DRAG", race.id, "best", best.toFixed(2), "rival", runDrag({ ...race, rival: { ...race.rival, accel, top } }, car(ref)).rival.finish.toFixed(2), accel, top);
 }
 writeFileSync(new URL("../src/drag.js", import.meta.url), src);

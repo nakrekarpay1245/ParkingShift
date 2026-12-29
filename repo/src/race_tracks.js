@@ -33,7 +33,7 @@ export const RACE_TRACK_DEFS = [
     straightTag: "Tek keskin burun",
     laps: 2,
     // Fixed rival figures: they never depend on the player's car or position.
-    rivals: { speed: [19.5, 20.8, 22.0], accel: 8.2, brake: 15, grip: 1.0 },
+    rivals: { speed: [19.5, 20.8, 22.0], accel: 8.2, brake: 15, grip: 1.0, nitro: 0 }, // the first gate car has none either
     knots: [{ x: 0, z: 30, y: 0 }, { x: 0, z: -40, y: 0 }, { x: 10, z: -86, y: 0.3 }, { x: 46, z: -104, y: 1.4 }, { x: 78, z: -82, y: 2 }, { x: 72, z: -44, y: 1.4 }, { x: 84, z: -6, y: 0.8 }, { x: 106, z: 26, y: 0.4 }, { x: 96, z: 66, y: 0 }, { x: 56, z: 80, y: 0 }, { x: 14, z: 66, y: 0 }],
   },
   {
@@ -474,6 +474,7 @@ export function buildRaceCourse(
       accel: pace.accel,
       brake: pace.brake,
       grip: pace.grip,
+      nitro: pace.nitro ?? 0.25,
       maxSteer: 0.72,
       steer: 0,
       wheelbase: 2.65,
