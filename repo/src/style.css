@@ -4090,3 +4090,59 @@ kbd {
 }
 
 
+
+/* Parking assist, result celebration, accessibility */
+.assist-hud { position:absolute; left:50%; bottom:58px; transform:translateX(-50%); display:flex; gap:12px; padding:7px 12px; white-space:nowrap; font:500 11px 'Plex', monospace; pointer-events:none; z-index:5; }
+.assist-hud[hidden] { display:none; }
+.assist-hud span { color:#ffc441; }
+.assist-hud span.ok { color:#9dff6a; }
+.result-art svg.lit { animation:star-pop .5s cubic-bezier(.2,1.6,.4,1) both; }
+.result-art svg:nth-child(1) { animation-delay:.18s; }
+.result-art svg:nth-child(2) { animation-delay:.41s; }
+.result-art svg:nth-child(3) { animation-delay:.64s; }
+@keyframes star-pop { from { opacity:0; transform:scale(2.2) rotate(-35deg); } to { opacity:1; transform:none; } }
+.modal .stack, .modal .result-stats { animation:rise .3s ease both; }
+@keyframes rise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+.precision { display:flex; align-items:center; gap:10px; margin:10px 0 2px; font-size:12px; opacity:.9; }
+.precision i { flex:1; height:6px; border-radius:3px; background:#ffffff1c; overflow:hidden; }
+.precision i b { display:block; height:100%; background:#d5fc54; transition:width .7s ease; }
+.key-hint { display:block; text-align:center; opacity:.6; font-size:11px; margin-top:4px; }
+@media (hover:none) { .key-hint { display:none; } }
+.touch-key:active, .touch-key.pressed { transform:scale(.94); filter:brightness(1.35); }
+.touch-key { touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation-duration:.001ms !important; animation-delay:0s !important; animation-iteration-count:1 !important; transition-duration:.001ms !important; scroll-behavior:auto !important; }
+html:not(.low-fx) .game-frame::after { content:""; position:absolute; inset:0; pointer-events:none; border-radius:inherit; background:radial-gradient(ellipse at 50% 45%, transparent 58%, #07100b59 100%); }
+/* Touch layout: keep pause/retry reachable, keep the play area clear */
+@media (max-height: 530px) and (orientation: landscape) {
+  .playing .game-head { flex-direction:row; flex-wrap:nowrap; align-items:center; justify-content:space-between; gap:8px; }
+  .playing .game-name { min-width:0; overflow:hidden; white-space:nowrap; }
+  .playing .game-name h1 { overflow:hidden; text-overflow:ellipsis; }
+  .playing .game-actions { flex:none; margin:0; flex-wrap:nowrap; }
+  .playing .game-actions .small-btn { font-size:0; gap:0; height:34px; min-width:34px; padding:0 7px; justify-content:center; }
+  .playing .game-actions .small-btn#btn-lights, .playing .game-actions .small-btn[data-action="horn"], .playing .game-actions .small-btn#btn-sig-l, .playing .game-actions .small-btn#btn-sig-r, .playing .game-actions .small-btn#btn-hazard { font-size:10px; }
+  .playing .game-actions .small-btn kbd { display:none; }
+  .playing .game-frame { height:calc(100dvh - 116px); }
+  .playing .touch-key { height:56px; width:68px; }
+}
+@media (pointer: coarse) {
+  .cam-hud { display:none; }
+  .speed-hud { transform:scale(.72); transform-origin:left bottom; opacity:.92; }
+  .assist-hud { bottom:auto; top:74px; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .touch-key { height:60px; min-width:52px; }
+  .playing .utility { display:none; }
+}
+@media (max-width: 520px) {
+  .game-actions { flex-wrap:nowrap; gap:3px; width:100%; justify-content:space-between; }
+  .game-actions .small-btn { min-width:0; padding:0 6px; height:36px; justify-content:center; }
+  .game-actions .small-btn#btn-sig-l, .game-actions .small-btn#btn-sig-r, .game-actions .small-btn#btn-hazard, .game-actions .small-btn[data-action="fullscreen"] { display:none; }
+  .playing .game-frame { height:calc(100dvh - 250px); min-height:320px; }
+}
+
+.intro-card { position:absolute; left:50%; top:27%; transform:translateX(-50%); width:max-content; max-width:min(420px,82%); padding:10px 16px; text-align:center; pointer-events:none; z-index:6; animation:intro 5.2s ease both; }
+.intro-card b { display:block; color:#d5fc54; font:500 10px 'Plex', monospace; letter-spacing:.14em; margin-bottom:3px; }
+.intro-card span { font-size:13px; line-height:1.4; }
+@keyframes intro { 0% { opacity:0; margin-top:10px; } 6%, 88% { opacity:1; margin-top:0; } 100% { opacity:0; } }
+html.reduce-motion .intro-card { animation:none; }
+#main.enter > * { animation:rise .28s ease backwards; }

@@ -1,4 +1,6 @@
 import * as T from "three";
+import { Effects } from "./vfx.js";
+import { parkingState } from "./assist.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
   material,
@@ -318,7 +320,7 @@ export function roadArt(course) {
         if ((i + j) % 2 === 0) ctx.fillRect((i - 9) * ts, j * ts, ts, ts);
     ctx.font = "bold .51px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("START  /  " + String(Math.max(1, course.i + 1)).padStart(2, "0"), 0, 1.2);
+    ctx.fillText("START  /  " + String(Math.max(1, course.num || course.i + 1)).padStart(2, "0"), 0, 1.2);
     ctx.restore();
   }
   const g = course.goal;
@@ -360,7 +362,7 @@ export function roadArt(course) {
     ctx.font = "bold 2.4px sans-serif";
     ctx.fillText("P", 0, 0.71);
     ctx.font = "bold .30px monospace";
-    ctx.fillText("P A R K  /  " + String(Math.max(1, course.i + 1)).padStart(2, "0"), 0, 1.43);
+    ctx.fillText("P A R K  /  " + String(Math.max(1, course.num || course.i + 1)).padStart(2, "0"), 0, 1.43);
     ctx.restore();
   }
   for (let i = 0; i < 5500; i++) {
@@ -951,7 +953,8 @@ export class View3D {
     this.r.shadowMap.type = T.PCFSoftShadowMap;
     this.r.toneMapping = T.ACESFilmicToneMapping;
     this.r.toneMappingExposure = 1.08;
-    this.cam = new T.OrthographicCamera(-10, 10, 10, -10, 0.1, 480);
+    // Negative near: wide views of large maps reach behind the camera position.
+    this.cam = new T.OrthographicCamera(-10, 10, 10, -10, -240, 480);
     this.hoodCam = new T.PerspectiveCamera(66, 1.6, 0.15, 420);
     this.perspCam = new T.PerspectiveCamera(58, 1.6, 0.25, 460);
     this.backupCam = new T.PerspectiveCamera(72, 16 / 9, 0.2, 55);
@@ -973,19 +976,45 @@ export class View3D {
     this.shake = 0;
     this.savedMaterials = [];
     this.carLights = null;
+    this.quality = "high";
+    this.reducedMotion = false;
+    this.fx = null;
+  }
+  setOptions({ lowQuality = false, reducedMotion = false } = {}) {
+    const quality = lowQuality ? "low" : "high";
+    this.reducedMotion = reducedMotion;
+    if (quality === this.quality) return;
+    this.quality = quality;
+    const low = quality === "low" || isSoftwareGl;
+    this.r.setPixelRatio(low ? 1 : Math.min(devicePixelRatio, 1.65));
+    this.r.shadowMap.enabled = !low;
+    this.scene?.traverse((o) => {
+      for (const m of [].concat(o.material || [])) m.needsUpdate = true;
+    });
+    if (this.width) this.r.setSize(this.width, this.height, false);
+    this.idle = 0;
+    this.resetCam = true;
+  }
+  celebrate(x, y, z) {
+    if (!this.reducedMotion) this.fx?.confetti(x, y, z);
+    this.idle = 0;
   }
   disposeLevel() {
     if (!this.scene) return;
     const geos = new Set();
+    const mats = new Set(this.savedMaterials);
     this.scene.traverse((o) => {
       if (o.geometry) geos.add(o.geometry);
+      for (const m of [].concat(o.material || [])) mats.add(m);
       if (o.isInstancedMesh) o.dispose();
     });
     geos.forEach((g) => g.dispose());
-    for (const m of this.savedMaterials) {
+    // Disposing a shared material is safe: three re-uploads it on next use.
+    for (const m of mats) {
       m.map?.dispose();
       m.dispose();
     }
+    this.fx = null;
     this.savedMaterials = [];
     this.carLights = null;
     this.headLightPool = null;
@@ -1247,7 +1276,7 @@ export class View3D {
       let signMat = new T.MeshStandardMaterial({
         map: signTexture(
           "PARKSHIFT",
-          "DRIVING LAB  //  " + String(course.i + 1).padStart(2, "0"),
+          "DRIVING LAB  //  " + String(course.num || course.i + 1).padStart(2, "0"),
         ),
         roughness: 0.85,
       });
@@ -2082,6 +2111,7 @@ export class View3D {
   }
   render(drive, dt, camMode = 0) {
     if (!this.width || !this.scene) return;
+    if (!this.fx) this.fx = new Effects(this.scene, this.course, this.quality);
     const mode = typeof camMode === "number" ? camMode : camMode ? 1 : 0;
     const modeChanged = mode !== this.lastCamMode;
     const hasAnimatedWorld = Boolean(
@@ -2119,6 +2149,8 @@ export class View3D {
       Math.abs(drive.suspVy || 0) > 0.01 ||
       Boolean(drive.cargo?.items.some((it) => it.spilled && (Math.abs(it.vx) > 0.04 || Math.abs(it.vy) > 0.04 || Math.abs(it.vz) > 0.04))) ||
       this.shake > 0.001 ||
+      this.fx.active ||
+      drive.near ||
       Math.abs((this.oldSteer || 0) - drive.steering) > 0.0001
     )
       this.idle = 0;
@@ -2127,6 +2159,20 @@ export class View3D {
     this.lastCamMode = mode;
     if (this.idle > 2.8) return;
     this.clock += dt;
+    this.fx.update(dt);
+    this.fx.bay(
+      drive.near && drive.status === "run" && drive.mode === "park"
+        ? { ...parkingState(drive), park: drive.park }
+        : null,
+      this.reducedMotion ? 0 : this.clock,
+    );
+    this.fx.guide(
+      drive,
+      drive.mode === "park" && !drive.isEndless && drive.status === "run"
+        ? drive.activeTarget?.() || this.course.goal
+        : null,
+      this.reducedMotion ? 0 : this.clock,
+    );
     if (this.sunFollow && this.sun) {
       this.sun.position.set(drive.x - 16, 34, drive.z + 9);
       this.sun.target.position.set(drive.x, 0, drive.z);
@@ -2821,8 +2867,11 @@ export class View3D {
     }
     ctx.restore();
   }
-  hit() {
-    this.shake = 1;
+  hit(impact) {
+    this.shake = this.reducedMotion ? 0 : 1;
+    this.idle = 0;
+    if (impact?.x !== undefined)
+      this.fx?.sparks(impact.x, impact.y, impact.z, (impact.speed || 1) / 6);
   }
 }
 // Canvas2D mode shares the exact collision model and artwork. No WebGL requirement.
@@ -3185,6 +3234,8 @@ export class View2D {
     p.restore();
   }
   hit() {}
+  setOptions() {}
+  celebrate() {}
 }
 export function createView(holder) {
   try {

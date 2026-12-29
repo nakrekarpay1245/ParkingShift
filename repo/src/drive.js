@@ -852,6 +852,20 @@ export class Drive {
     return res;
   }
 
+  // Point on the body facing the obstacle; (ix, iz) pushes the car away from it.
+  contactPoint(ix, iz) {
+    const len = Math.hypot(ix, iz);
+    let lx = 0,
+      lz = this.v >= 0 ? 1 : -1;
+    if (len > 1e-6) {
+      const c = Math.cos(this.h),
+        s = Math.sin(this.h);
+      lx = clamp((-(ix * c - iz * s) / len) * 2.5, -1, 1);
+      lz = clamp((-(ix * s + iz * c) / len) * 2.5, -1, 1);
+    }
+    const p = this.worldPoint((lx * this.car.width) / 2, (lz * this.car.length) / 2);
+    return { x: p.x, y: this.y, z: p.z };
+  }
   localPoint(px, pz) {
     const dx = px - this.x,
       dz = pz - this.z,
@@ -2997,7 +3011,11 @@ export class Drive {
       this.health = nonFatal ? Math.max(1, this.health - 1) : this.health - 1;
       this.cooldown = 1.25;
       this.hits.set(hit, this.time);
-      this.onEvent("hit", { id: hit });
+      this.onEvent("hit", {
+        id: hit,
+        speed: maxImpactSpeed,
+        ...this.contactPoint(impactImpulseX, impactImpulseZ),
+      });
       if (!nonFatal && this.health <= 0) {
         this.status = "lost";
         this.onEvent("finish", {

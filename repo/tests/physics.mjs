@@ -1740,3 +1740,52 @@ console.log(
 
 
 
+
+// --- Career order, save gaps, replay economy, parking precision, level audit ---
+{
+  const { ORDER, nextCourse, isUnlocked } = await import("../src/course.js");
+  const { careerReward, precisionScore, precisionBonus } = await import("../src/assist.js");
+  const { auditCourse, duplicates } = await import("../scripts/audit-levels.mjs");
+
+  assert.equal(new Set(ORDER).size, courses.length, "ORDER is a permutation");
+  assert.equal(ORDER.at(-1), courses.length - 1, "finale stays last");
+  assert.equal(nextCourse(6), 10, "first mechanic lesson follows the classic basics");
+
+  const gap = newSave();
+  gap.records[0] = { stars: 3, time: 9 };
+  gap.records[40] = { stars: 2, time: 30 };
+  const kept = validateSave(JSON.parse(JSON.stringify(gap)));
+  assert.equal(kept.records[40].stars, 2, "stars after a gap survive reload");
+  assert.equal(isUnlocked(kept, 40), true);
+  assert.equal(unlocked(kept), 1);
+  assert.equal(isUnlocked(kept, 41), false);
+  assert.equal(validateSave({ version: 1 }).settings.reducedMotion, false);
+
+  assert.equal(careerReward(200, { stars: 3 }, 3, false).reward, 80);
+  assert.equal(careerReward(200, { stars: 3 }, 3, true).reward, 200);
+  assert.equal(careerReward(200, { stars: 2 }, 3, false).reward, 200);
+  assert.equal(careerReward(200, { stars: 0 }, 1, false).reward, 200);
+
+  const d = new Drive(courses[0], CARS[0]);
+  const g = courses[0].goal;
+  Object.assign(d, { x: g.x, z: g.z, h: g.h });
+  assert.equal(precisionScore(d), 100);
+  d.x += 1.5;
+  d.h += 0.35;
+  assert.ok(precisionScore(d) < 20);
+  assert.equal(precisionBonus(100), 45);
+  assert.equal(precisionBonus(20), 0);
+
+  for (const c of courses) assert.deepEqual(auditCourse(c), [], `course ${c.i + 1} audit`);
+  assert.deepEqual(duplicates(0.9), [], "no near-identical courses");
+  const samples = [[0, 0, 0, 0, 0], [0.5, 0, 0, -2, 0]];
+  const withGhost = newSave();
+  withGhost.ghosts[3] = { time: 12, car: "volt", at: 5, samples };
+  const back = validateSave(JSON.parse(JSON.stringify(withGhost)));
+  assert.equal(back.ghosts[3].samples.length, 2, "ghost laps survive reload");
+  for (let i = 0; i < 45; i++) withGhost.ghosts[i] = { at: i, samples };
+  const pruned = validateSave(JSON.parse(JSON.stringify(withGhost))).ghosts;
+  assert.equal(Object.keys(pruned).length, 30);
+  assert.ok(pruned[44] && !pruned[0], "oldest ghosts are dropped first");
+  console.log("✓ career order, save gaps, replay economy, precision, ghosts and level audit");
+}

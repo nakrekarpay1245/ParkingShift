@@ -194,6 +194,12 @@ export class Sound {
       this.ctx.currentTime,
       0.06,
     );
+    if (!this.musicGain) {
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.connect(this.master);
+    }
+    // 0.6 (the default) plays at the original loudness.
+    this.musicGain.gain.value = (this.s.musicVolume ?? 0.6) / 0.6;
     if (!this.s.sfx || (!this.driving && !this.auditioning)) {
       this._silenceEngine(0.05);
     }
@@ -205,7 +211,7 @@ export class Sound {
     }
   }
 
-  tone(f, d, vol = 0.15, type = "sine", delay = 0, to = 0) {
+  tone(f, d, vol = 0.15, type = "sine", delay = 0, to = 0, out = null) {
     if (!this.ctx || !this.active) return;
     const t = this.ctx.currentTime + delay;
     const o = this.ctx.createOscillator();
@@ -216,7 +222,7 @@ export class Sound {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(out || this.master);
     o.start(t);
     o.stop(t + d + 0.02);
     o.onended = () => {
@@ -320,31 +326,58 @@ export class Sound {
   }
 
   music() {
-    if (!this.s.music || !this.active) return;
-    const seq = [
-      110, 0, 164.81, 220, 130.81, 0, 196, 261.63, 98, 0, 146.83, 196, 123.47,
-      0, 185, 246.94,
+    if (!this.s.music || !this.active || !this.musicGain) return;
+    // Am - F - C - G, one bar of eight steps each; the lead improvises on the chord.
+    const chords = [
+      [110, 220, 261.63, 329.63],
+      [87.31, 174.61, 220, 261.63],
+      [130.81, 196, 261.63, 329.63],
+      [98, 196, 246.94, 293.66],
     ];
-    const n = seq[this.beat % 16];
-    if (n) this.tone(n, 0.43, 0.048, "triangle");
-    if (this.beat % 4 === 0) this.tone(83, 0.15, 0.065, "sine", 0, 38);
+    const step = this.beat % 8;
+    const chord = chords[Math.floor(this.beat / 8) % 4];
+    const phrase = Math.floor(this.beat / 32) % 3;
+    const out = this.musicGain;
+    if (step % 4 === 0) this.tone(chord[0], 0.55, 0.11, "triangle", 0, 0, out);
+    if (step === 0)
+      for (const f of chord.slice(1)) this.tone(f, 1.9, 0.018, "sine", 0, 0, out);
+    if (step % 2 === 0) this.tone(78, 0.14, 0.09, "sine", 0, 38, out);
+    else this.tone(5200 + Math.random() * 900, 0.03, 0.006, "square", 0, 3000, out);
+    if (phrase && (step % 2 === 1 || (phrase === 2 && step === 6)) && Math.random() < 0.7)
+      this.tone(chord[1 + Math.floor(Math.random() * 3)] * 2, 0.32, 0.035, "triangle", 0.02, 0, out);
     this.beat++;
   }
 
-  fx(kind) {
+  fx(kind, strength = 0.5) {
     if (!this.s.sfx) return;
+    // Small random detune so repeated events never sound identical.
+    const j = 0.92 + Math.random() * 0.16;
     switch (kind) {
       case "tap":
-        this.tone(520, 0.07, 0.075, "sine", 0, 720);
+        this.tone(520 * j, 0.07, 0.075, "sine", 0, 720 * j);
+        break;
+      case "star":
+        this.tone(660 * (1 + strength), 0.22, 0.12, "triangle");
+        this.tone(990 * (1 + strength), 0.26, 0.07, "sine", 0.05);
+        break;
+      case "coin":
+        this.tone(1320 * j, 0.06, 0.05, "square");
+        this.tone(1760 * j, 0.12, 0.05, "square", 0.05);
+        break;
+      case "hold":
+        this.tone(520 + strength * 520, 0.07, 0.07, "sine");
         break;
       case "start":
         this.tone(180, 0.13, 0.12, "triangle");
         this.tone(360, 0.2, 0.12, "triangle", 0.09);
         break;
-      case "hit":
-        this.tone(95, 0.23, 0.31, "sawtooth", 0, 28);
-        this.tone(160, 0.09, 0.12, "square", 0.01, 48);
+      case "hit": {
+        const k = 0.45 + Math.min(1, strength) * 0.55;
+        this.tone(95 * j, 0.23, 0.31 * k, "sawtooth", 0, 28);
+        this.tone(160 * j, 0.09, 0.12 * k, "square", 0.01, 48);
+        this._playNoiseBurst({ duration: 0.12 + 0.2 * k, freq: 2400 * j, freqTo: 300, q: 0.8, vol: 0.22 * k });
         break;
+      }
       case "win":
         [392, 493.88, 587.33, 783.99].forEach((n, i) =>
           this.tone(n, 0.32, 0.17, "triangle", i * 0.09),

@@ -8,6 +8,10 @@ import {
   newSave,
   validateSave,
   unlocked,
+  isUnlocked,
+  nextCourse,
+  ORDER,
+  pruneGhosts,
   starCount,
   completion,
 } from "./course.js";
@@ -39,6 +43,7 @@ import { Drive } from "./drive.js";
 import { createView, View2D, roadArt, createGaragePreview } from "./scenery.js";
 import { Sound } from "./sound.js";
 import { icon, logo, blueprint } from "./icons.js";
+import { parkingState, precisionScore, precisionBonus, careerReward } from "./assist.js";
 
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)],
@@ -46,9 +51,11 @@ const $ = (s) => document.querySelector(s),
 const KEY = "parkshift.career.v1";
 let saved = true,
   save;
+const prefersStill = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 try {
   let raw = localStorage.getItem(KEY);
   save = validateSave(raw ? JSON.parse(raw) : null);
+  if (prefersStill && !raw?.includes('"reducedMotion"')) save.settings.reducedMotion = true;
   localStorage.setItem(KEY, JSON.stringify(save));
 } catch {
   save = newSave();
@@ -160,18 +167,32 @@ const getMod = (carId) => {
   return save.mods[carId];
 };
 const tunedCar = (car = activeCar()) => effectiveCar(car, getMod(car.id));
-const selectedCourse = () => courses[clamp(desiredLevel, 0, unlocked(save))];
+const selectedCourse = () => {
+  const i = clamp(desiredLevel, 0, courses.length - 1);
+  return courses[isUnlocked(save, i) ? i : unlocked(save)];
+};
 const uiStars = (n, size = 15) =>
   `<span class="stars" aria-label="${n} yıldız">${[1, 2, 3].map((i) => icon("star", size, i <= n ? "lit" : "")).join("")}</span>`;
 const bars = (d) =>
   `<span class="difficulty-bars" aria-hidden="true">${[1, 2, 3].map((n) => `<i class="${n <= d ? "on" : ""}"></i>`).join("")}</span>`;
 
+function applyOptions() {
+  document.documentElement.classList.toggle("reduce-motion", Boolean(save.settings.reducedMotion));
+  document.documentElement.classList.toggle("low-fx", Boolean(save.settings.lowQuality));
+  view?.setOptions?.(save.settings);
+}
 function persist() {
   try {
     localStorage.setItem(KEY, JSON.stringify(save));
     saved = true;
   } catch {
-    saved = false;
+    // Storage full: ghosts are expendable, career progress is not.
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ ...save, ghosts: {} }));
+      saved = true;
+    } catch {
+      saved = false;
+    }
   }
   updateHeader();
 }
@@ -282,7 +303,7 @@ function home() {
     `<section class="hero ${car.id} ${hasPhoto ? "" : "custom-3d"}" aria-label="Araç Yarış Simülasyon Merkezi">${hasPhoto ? `<div class="hero-photo" role="img" aria-label="${car.name}, endüstriyel bir garajda park hâlinde."></div>` : `<div class="hero-3d" id="preview-stage" role="img" aria-label="${car.name} 3B stüdyo önizlemesi"></div>`}<div class="hero-copy"><span class="mode-badge">${icon("wheel", 13)}ARAÇ YARIŞ SİMÜLASYON MERKEZİ</span><h1>SÜRÜŞE<span>BAŞLA.</span></h1><p>Park kariyeri, pist yarışı, drag, akrobasi arenası, serbest şehir haritası ve taksi-kargo vardiyası tek merkezde.</p><div class="hero-cta"><button class="primary" data-action="start">${icon("play", 15)}Hemen Park Et${icon("arrow", 17, "endarr")}</button><button class="secondary" data-action="quickCar">${icon("wheel", 15)}Araç Seç</button><button class="secondary" data-action="settings" aria-label="Oyun ayarları">${icon("settings", 15)}Ayarlar</button><span class="enter-hint"><kbd>${icon("enter", 13)}</kbd>ENTER</span></div></div><span class="hero-camera micro">${icon("target", 12)} GARAJ &nbsp;/&nbsp; ${pad(idx + 1)}</span><button class="hero-caption" data-study="${idx}" aria-label="${car.name} aracını garajda incele"><div><span class="micro">AKTİF ARAÇ &nbsp;/&nbsp; ${pad(idx + 1)}</span><b>${car.name}</b></div></button><div class="hero-index" aria-label="Araç dosyaları">${CARS.map((a, i) => `<button data-study="${i}" aria-label="${a.name} garaj dosyası" title="${a.name} · Garaj"><i class="${idx === i ? "on" : ""}"></i></button>`).join("")}</div></section><div class="section-head"><h2>SİMÜLASYON MODLARI</h2><span class="rule"></span><span class="tiny-num">06 MOD HAZIR</span></div><div class="hub-grid">${SIM_MODES.map(
       (m) =>
         `<button class="hub-card" data-hubmode="${m.id}"><div class="hub-top"><span class="card-kicker">${icon(m.icon)}${m.kicker}</span><span class="mech-tag">${m.tag}</span>${icon("upRight", 15, "card-arr")}</div><h3>${m.title}</h3><p>${m.subtitle}</p><span class="card-foot">${modeStatLabel(m.id)}</span></button>`,
-    ).join("")}</div><div class="section-head"><h2>GARAJ & ARAÇLAR</h2><span class="rule"></span><span class="tiny-num">PS — 02</span></div><div class="panel-grid"><button class="dash-card" data-nav="levels"><span class="card-kicker">${icon("flag")}SIRADAKİ PARKUR</span>${icon("upRight", 15, "card-arr")}<div class="mini-stage grid-art">${mapSVG(c, true)}</div><h3>${pad(c.i + 1)} <span style="color:#657160;font-weight:800">/</span> ${c.name}</h3><span class="card-foot">${bars(c.diff)}${difficulty[c.diff]} <span style="color:#606a63">·</span> Parkur ${pad(c.i + 1)} / ${courses.length}</span></button><button class="dash-card" data-nav="garage"><span class="card-kicker">${icon("garage")}GARAJ & MODİFİYE</span>${icon("upRight", 15, "card-arr")}<div class="fraction">${pad(save.owned.length)}<span>/ ${pad(CARS.length)}</span></div><span class="card-foot">Açılan araç · Yükseltme hazır</span>${blueprint}</button><button class="dash-card" data-action="records"><span class="card-kicker">${icon("trophy")}SÜRÜCÜ KARNESİ</span>${icon("upRight", 15, "card-arr")}<div class="fraction">${pad(total)}<span>/ ${courses.length * 3}</span></div><span class="card-foot">Toplanan yıldız · ${save.hubStats?.raceWins || 0} yarış</span><div class="medal-bg">${icon("star", 36)}</div></button></div><div class="extra-modes"><button class="mode-tile" data-action="testTrack">${icon("wheel", 18)}<div><b>Serbest Test Pisti</b><small>Drift, slalom, rampa ve anlık hava değişimi</small></div>${icon("upRight", 15)}</button><button class="mode-tile" data-nav="editor">${icon("target", 18)}<div><b>Parkur Editörü</b><small>Kendi pistini çiz · ${save.customCourses.length} kayıtlı</small></div>${icon("upRight", 15)}</button><button class="mode-tile ${unclaimed ? "glow" : ""}" data-action="quests">${icon("trophy", 18)}<div><b>Görevler & Başarımlar</b><small>${save.achievements.length}/${ACHIEVEMENTS.length} başarım${unclaimed ? ` · ${unclaimed} ödül hazır!` : ""}</small></div>${icon("upRight", 15)}</button></div>` +
+    ).join("")}</div><div class="section-head"><h2>GARAJ & ARAÇLAR</h2><span class="rule"></span><span class="tiny-num">PS — 02</span></div><div class="panel-grid"><button class="dash-card" data-nav="levels"><span class="card-kicker">${icon("flag")}SIRADAKİ PARKUR</span>${icon("upRight", 15, "card-arr")}<div class="mini-stage grid-art">${mapSVG(c, true)}</div><h3>${pad(c.num)} <span style="color:#657160;font-weight:800">/</span> ${c.name}</h3><span class="card-foot">${bars(c.diff)}${difficulty[c.diff]} <span style="color:#606a63">·</span> Parkur ${pad(c.num)} / ${courses.length}</span></button><button class="dash-card" data-nav="garage"><span class="card-kicker">${icon("garage")}GARAJ & MODİFİYE</span>${icon("upRight", 15, "card-arr")}<div class="fraction">${pad(save.owned.length)}<span>/ ${pad(CARS.length)}</span></div><span class="card-foot">Açılan araç · Yükseltme hazır</span>${blueprint}</button><button class="dash-card" data-action="records"><span class="card-kicker">${icon("trophy")}SÜRÜCÜ KARNESİ</span>${icon("upRight", 15, "card-arr")}<div class="fraction">${pad(total)}<span>/ ${courses.length * 3}</span></div><span class="card-foot">Toplanan yıldız · ${save.hubStats?.raceWins || 0} yarış</span><div class="medal-bg">${icon("star", 36)}</div></button></div><div class="extra-modes"><button class="mode-tile" data-action="testTrack">${icon("wheel", 18)}<div><b>Serbest Test Pisti</b><small>Drift, slalom, rampa ve anlık hava değişimi</small></div>${icon("upRight", 15)}</button><button class="mode-tile" data-nav="editor">${icon("target", 18)}<div><b>Parkur Editörü</b><small>Kendi pistini çiz · ${save.customCourses.length} kayıtlı</small></div>${icon("upRight", 15)}</button><button class="mode-tile ${unclaimed ? "glow" : ""}" data-action="quests">${icon("trophy", 18)}<div><b>Görevler & Başarımlar</b><small>${save.achievements.length}/${ACHIEVEMENTS.length} başarım${unclaimed ? ` · ${unclaimed} ödül hazır!` : ""}</small></div>${icon("upRight", 15)}</button></div>` +
     keysFooter() +
     bottom()
   );
@@ -448,7 +469,6 @@ function modeScreen(modeId) {
 }
 
 function levels() {
-  let open = unlocked(save);
   const matchesCat = (c, cat) =>
     cat === "tümü" ||
     (cat === "special"
@@ -464,7 +484,7 @@ function levels() {
   const visible =
     levelCategory === "custom"
       ? customCards
-      : courses.filter((c) => matchesCat(c, levelCategory));
+      : ORDER.map((i) => courses[i]).filter((c) => matchesCat(c, levelCategory));
 
   return (
     utility("KARİYER", "PARKUR SEÇİMİ") +
@@ -474,9 +494,10 @@ function levels() {
       const cnt = id === "custom" ? customCards.length : courses.filter((c) => matchesCat(c, id)).length;
       return `<button class="cat-tab ${levelCategory === id ? "active" : ""}" data-lcat="${id}" role="tab" aria-selected="${levelCategory === id}">${label} <span>${cnt}</span></button>`;
     }).join("")}</div>${levelCategory === "custom" ? `<div class="level-grid">${visible.length ? visible.map((c) => `<div class="level-card custom-card"><span class="lvl-top micro"><span>ÖZEL</span><span class="mech-tag">${WEATHER_LABEL[c.weather] || "Açık"}</span></span><div class="level-art grid-art">${mapSVG(c)}</div><h3>${c.name}</h3><div class="custom-card-actions"><button class="primary secondary-sm" data-customplay="${c.customId}">${icon("play", 13)}Oyna</button><button class="small-btn" data-customedit="${c.customId}">Düzenle</button><button class="small-btn" data-customdel="${c.customId}" aria-label="${c.name} sil">${icon("close", 13)}</button></div></div>`).join("") : `<div class="empty-custom"><p>Henüz kayıtlı özel parkur yok.</p><button class="primary" data-nav="editor">${icon("target", 15)}İlk Parkurunu Oluştur</button></div>`}</div>` : `<div class="level-grid">${visible.map((c) => {
-      const i = c.i;
+      const i = c.i,
+        locked = !isUnlocked(save, i);
       const wTag = c.weather && c.weather !== "clear" ? ` · ${WEATHER_LABEL[c.weather]}` : "";
-      return `<button class="level-card ${i === desiredLevel ? "selected" : ""}" ${i > open ? "disabled" : ""} data-level="${i}" aria-label="Parkur ${i + 1}: ${c.name}. ${i > open ? "Kilitli" : difficulty[c.diff] + ". Sürüşe başla"}"><span class="lvl-top micro"><span>PARKUR ${pad(i + 1)}</span><span class="mech-tag">${MECH_LABEL[c.mech] || ""}${wTag}</span>${i > open ? icon("lock", 13) : icon("upRight", 14)}</span><div class="level-art grid-art">${mapSVG(c)}</div><h3>${c.name}</h3><span class="level-bottom"><span>${i > open ? "Kilitli" : difficulty[c.diff]}</span>${uiStars(save.records[i]?.stars || 0, 11)}</span></button>`;
+      return `<button class="level-card ${i === desiredLevel ? "selected" : ""}" ${locked ? "disabled" : ""} data-level="${i}" aria-label="Parkur ${c.num}: ${c.name}. ${locked ? "Kilitli" : difficulty[c.diff] + ". Sürüşe başla"}"><span class="lvl-top micro"><span>PARKUR ${pad(c.num)}</span><span class="mech-tag">${MECH_LABEL[c.mech] || ""}${wTag}</span>${locked ? icon("lock", 13) : icon("upRight", 14)}</span><div class="level-art grid-art">${mapSVG(c)}</div><h3>${c.name}</h3><span class="level-bottom"><span>${locked ? "Kilitli" : difficulty[c.diff]}</span>${uiStars(save.records[i]?.stars || 0, 11)}</span></button>`;
     }).join("")}</div>`}` +
     keysFooter() +
     bottom()
@@ -520,17 +541,17 @@ function garage() {
     `<div class="garage-stage ${car.id}"><div class="garage-3d" id="preview-stage" role="img" aria-label="${car.name} 3B stüdyo görünümü"></div><div class="garage-copy"><span class="mode-badge">${icon("garage", 13)}SINIF ${car.tier || 1} &nbsp;/&nbsp; ARAÇ ${pad(garageIndex + 1)}</span><h1>${car.name}</h1><span class="type">${car.type}${car.rearSteer ? " · ARKA AKS DÜMENLEME" : ""}${car.modLevel ? ` · MOD +${car.modLevel}` : ""}</span><p>${car.blurb}</p><div class="garage-cta">${active ? `<span class="available">${icon("check", 16)}Aktif araç</span>` : own ? `<button class="primary" data-action="equip">${icon("check", 15)}Aracı seç</button>` : `<button class="primary" data-action="buy">${icon("token", 16)}${car.price} kredi · Kilidi aç</button>${save.freeplay ? `<button class="secondary secondary-sm" data-action="testEquip">Test Seç</button>` : ""}`}<button class="secondary secondary-sm" data-action="auditionEngine" title="Aracın motor sesini dinle">${icon("sound", 15)}Motoru Dinle</button></div></div><div class="garage-arrows"><button class="icon-btn" data-action="prevCar" aria-label="Önceki araç">${icon("left", 16)}</button><span class="micro">${pad(garageIndex + 1)} / ${pad(CARS.length)}</span><button class="icon-btn" data-action="nextCar" aria-label="Sonraki araç">${icon("chev", 16)}</button></div></div><div class="garage-details"><div class="specs garage-specs"><div><span>AZAMİ HIZ</span><b>${Math.round(car.top * 3.6)} <small>km/sa</small></b></div><div><span>İVMELENME</span><b>${car.accel.toFixed(1).replace(".", ",")} <small>m/s²</small></b></div><div><span>FREN / ABS</span><b>${Math.round(car.brake * 10)} <small>${car.abs ? "ABS" : "Kilitli"}</small></b></div><div><span>YOL TUTUŞ</span><b>%${Math.round((car.grip || 1) * 100)} <small>kayma</small></b></div><div><span>GERİ VİTES</span><b>${Math.round(car.reverse * 3.6)} <small>km/sa</small></b></div><div><span>DÖNÜŞ YARIÇAPI</span><b>${(car.wheelbase / Math.tan(car.steer)).toFixed(1).replace(".", ",")} <small>m</small></b></div></div><div class="garage-equip"><span class="equip-pill ${car.lights ? "on" : ""}">FAR: ${LIGHT_LABEL[car.lights || 0]}</span><span class="equip-pill ${car.sensors && car.sensors !== "none" ? "on" : ""}">PARK SENSÖRÜ: ${SENSOR_LABEL[car.sensors || "none"]}</span><span class="equip-pill ${car.creepGear ? "on" : ""}">HASSAS VİTES: ${car.creepGear ? "Var (F / Shift)" : "Yok"}</span><span class="equip-pill ${car.abs ? "on" : ""}">FREN SİSTEMİ: ${car.abs ? "ABS + Kontrollü" : "Mekanik (Kayar)"}</span></div><div class="tuning-panel"><div class="tuning-col"><div class="tuning-head"><span>PERFORMANS YÜKSELTMELERİ</span><small>${canTune ? "Anında uygulanır" : "Yükseltme için aracı satın al"}</small></div><div class="upgrade-grid">${UPGRADE_DEFS.map((u) => {
       const lv = mod[u.key] || 0;
       const isMax = lv >= u.max;
-      const cost = isMax ? 0 : save.freeplay ? 0 : u.prices[lv];
+      const cost = isMax ? 0 : u.prices[lv];
       return `<div class="upgrade-card"><div class="up-top"><b>${u.name}</b><span class="up-pips">${[1, 2, 3].map((p) => `<i class="${p <= lv ? "on" : ""}"></i>`).join("")}</span></div><small>${u.desc}</small><button class="small-btn up-btn" data-upgrade="${u.key}" ${!canTune || isMax ? "disabled" : ""}>${isMax ? "AZAMİ SV." : !canTune ? "KİLİTLİ" : `${cost === 0 ? "ÜCRETSİZ (TEST)" : cost + " kredi"} · Sv.${lv + 1}`}</button></div>`;
     }).join("")}</div></div><div class="tuning-col"><div class="tuning-head"><span>BOYA, JANT & GÖRÜNÜM</span><small>Canlı 3B Stüdyo</small></div><div class="custom-group"><span class="micro">GÖVDE BOYASI</span><div class="swatch-row">${PAINT_SWATCHES.map((sw) => {
       const activeSw = (mod.paint || null) === sw.hex;
       const bg = sw.hex || baseCar.color;
-      const labelCost = sw.price === 0 || save.freeplay ? "Ücretsiz" : sw.price + " kredi";
+      const labelCost = sw.price === 0 ? "Ücretsiz" : sw.price + " kredi";
       return `<button class="swatch-btn ${activeSw ? "on" : ""}" data-paint="${sw.id}" ${!canTune ? "disabled" : ""} title="${sw.name} (${labelCost})" aria-label="${sw.name} boya" style="background:${bg}"></button>`;
     }).join("")}</div></div><div class="custom-group"><span class="micro">JANT TASARIMI</span><div class="rim-row">${RIM_STYLES.map((rm) => {
       const activeRm = (mod.rim || "stock") === rm.id;
-      return `<button class="small-btn ${activeRm ? "on-pill" : ""}" data-rim="${rm.id}" ${!canTune ? "disabled" : ""}>${rm.name}${!activeRm && rm.price && !save.freeplay ? ` (${rm.price})` : ""}</button>`;
-    }).join("")}</div></div>${canSpoiler ? `<div class="custom-group"><button class="small-btn ${mod.spoiler ? "on-pill" : ""}" data-action="toggleSpoiler" ${!canTune ? "disabled" : ""}>GT Arka Kanat: ${mod.spoiler ? "TAKILI" : save.freeplay ? "Tak (Ücretsiz)" : "Tak (180 kredi)"}</button></div>` : ""}</div></div><div class="cat-bar" role="tablist" aria-label="Araç kategorileri">${GARAGE_CATS.map(([id, label]) => {
+      return `<button class="small-btn ${activeRm ? "on-pill" : ""}" data-rim="${rm.id}" ${!canTune ? "disabled" : ""}>${rm.name}${!activeRm && rm.price ? ` (${rm.price})` : ""}</button>`;
+    }).join("")}</div></div>${canSpoiler ? `<div class="custom-group"><button class="small-btn ${mod.spoiler ? "on-pill" : ""}" data-action="toggleSpoiler" ${!canTune ? "disabled" : ""}>GT Arka Kanat: ${mod.spoiler ? "TAKILI" : "Tak (180 kredi)"}</button></div>` : ""}</div></div><div class="cat-bar" role="tablist" aria-label="Araç kategorileri">${GARAGE_CATS.map(([id, label]) => {
       const cnt = id === "tümü" ? CARS.length : CARS.filter((x) => x.category === id).length;
       return `<button class="cat-tab ${garageCategory === id ? "active" : ""}" data-cat="${id}" role="tab" aria-selected="${garageCategory === id}">${label} <span>${cnt}</span></button>`;
     }).join("")}</div><div class="vehicle-tabs">${filtered
@@ -576,7 +597,7 @@ function gameScreen(c) {
     city: "ŞEHİR",
     taxi: c.jobType === "cargo" ? "KARGO" : "TAKSİ",
   }[c.mode];
-  const badgeNum = modeTag || (c.isTestTrack ? "TEST" : c.isCustom ? "ÖZEL" : pad(c.i + 1));
+  const badgeNum = modeTag || (c.isTestTrack ? "TEST" : c.isCustom ? "ÖZEL" : pad(c.num));
   const crumbTop = isRace ? "YARIŞ PİSTİ" : modeTag ? modeTag : c.isTestTrack ? "SERBEST TEST" : "KARİYER";
   const crumbSub = modeTag
     ? c.name.toLocaleUpperCase("tr-TR")
@@ -584,7 +605,7 @@ function gameScreen(c) {
       ? "SERBEST TEST PİSTİ"
       : c.isCustom
         ? "ÖZEL PARKUR"
-        : `PARKUR ${pad(c.i + 1)} / ${courses.length}`;
+        : `PARKUR ${pad(c.num)} / ${courses.length}`;
   const isEndless = Boolean(c.isTestTrack || c.isFreeRoam);
   const sigOrNitroActions = isRace
     ? `<button class="small-btn nitro-action" id="btn-nitro" data-touch="nitro" title="Nitro ateşle (SHIFT basılı tut / X aç-kapa)" aria-label="Nitro ateşle">NİTRO <kbd>SHIFT</kbd></button><button class="small-btn" id="btn-sig-l" data-action="sigL" title="Sol sinyal (Z)" aria-label="Sol sinyal">◀ <kbd>Z</kbd></button><button class="small-btn" id="btn-hazard" data-action="hazard" title="Dörtlü flaşör (B)" aria-label="Dörtlü flaşör">▲ <kbd>B</kbd></button>`
@@ -634,7 +655,7 @@ function gameScreen(c) {
 
   return (
     utility(crumbTop, crumbSub) +
-    `<div class="game-head"><div class="game-name"><span class="game-num">${badgeNum}</span><h1>${c.name}</h1></div><div class="game-actions">${isEndless ? `<button class="small-btn on-pill" data-action="finishSession">${icon("check", 14)}Oturumu Bitir</button>` : ""}${c.isTestTrack || isEndless ? `<button class="small-btn" id="btn-weather" data-action="weatherCycle">Hava: ${WEATHER_LABEL[c.weather || "clear"]}</button>` : ""}<button class="small-btn" data-action="quickCar" title="Araç değiştir">${icon("wheel", 14)}Araç</button>${sigOrNitroActions}<button class="small-btn" id="btn-lights" data-action="lights" ${car.lights ? "" : "disabled"} title="Far uzun/kısa (L)" aria-label="Far">Far <kbd>L</kbd></button><button class="small-btn" data-action="horn" title="Korna (H)" aria-label="Korna">Korna <kbd>H</kbd></button><button class="small-btn" id="btn-camera" data-action="camera" title="Kamera açısını değiştir (C / 1-6)" aria-label="Kamera açısını değiştir">${icon("cam", 15)}<span id="cam-btn-label">${CAM_SHORT[curCam] || "Takip"}</span> <kbd>C</kbd></button><button class="small-btn" data-action="fullscreen" title="Tam ekran" aria-label="Tam ekran">${icon("full", 15)}</button><button class="small-btn" data-action="pause" title="Oyunu duraklat" aria-label="Oyunu duraklat">${icon("pause", 14)}Duraklat <kbd>ESC</kbd></button></div></div><div class="game-frame" id="gameframe"><div class="viewport" id="viewport"></div><div class="countdown-banner" id="countdown-banner" hidden></div><div class="cam-hud hud" id="cam-hud" role="group" aria-label="Kamera açıları">${CAM_SHORT.map((lbl, idx) => `<button class="cam-btn ${idx === curCam ? "on" : ""}" data-cam="${idx}" title="${CAM_NAMES[idx]} (${idx + 1})" aria-pressed="${idx === curCam}"><b>${idx + 1}</b><span>${lbl}</span></button>`).join("")}</div><div class="health-hud hud hudpanel" role="meter" aria-label="Araç sağlamlığı" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5">${icon("shield", 20)}<div><span class="micro">ARAÇ SAĞLAMLIĞI</span><div class="health-segs" id="health"></div></div></div><div class="obj-hud hud hudpanel" id="objective" hidden></div><div class="time-hud hud hudpanel">${icon("clock", 16)}<span id="timer">00:00,0</span></div>${raceHudOverlays}<div class="backup-cam-wrap hud hudpanel" id="backup-wrap" hidden><span class="micro">GERİ KAMERA</span><canvas id="backup-cam" width="192" height="108"></canvas></div>${speedDialHtml}${hasSensors ? `<div class="sensor-hud hud hudpanel" id="sensor-hud" aria-label="Park sensörü"><div class="sensor-box"><i class="s-arc front" data-sdir="front"></i><i class="s-arc rear" data-sdir="rear"></i><i class="s-arc left" data-sdir="left"></i><i class="s-arc right" data-sdir="right"></i><i class="s-car"></i></div><div class="sensor-meta"><span class="micro">SENSÖR</span><b id="sensor-dist">—</b></div></div>` : ""}<div class="goal-hud hud hudpanel">${icon("target", 15)}<b id="dist">— m</b></div><div class="game-instruction">${icon("flag", 15)}<span id="prompt">Yeşil alana ilerle ve içinde dur.</span><i class="holdbar" id="hold"></i></div></div><div class="touchpad" aria-label="Dokunmatik sürüş kontrolleri"><div class="touch-group"><button class="touch-key" data-touch="left" aria-label="Sola dön">${icon("left")}</button><button class="touch-key" data-touch="right" aria-label="Sağa dön">${icon("chev")}</button>${car.creepGear ? `<button class="touch-key creep-touch" id="creep-touch" data-action="creep" aria-label="Hassas yavaş vites">Y</button>` : ""}</div><div class="touch-group"><button class="touch-key brakes" data-touch="brake" aria-label="El freni">${icon("brake")}</button>${isRace ? `<button class="touch-key nitro-touch" data-touch="nitro" aria-label="Nitro ateşle">N₂O</button>` : ""}<button class="touch-key" data-touch="down" aria-label="Fren ve geri vites">${icon("down")}</button><button class="touch-key gas" data-touch="up" aria-label="Gaz">${icon("up")}</button></div></div><div class="game-tip">${icon("info", 14)}<span>${c.hint}</span></div>` +
+    `<div class="game-head"><div class="game-name"><span class="game-num">${badgeNum}</span><h1>${c.name}</h1></div><div class="game-actions">${isEndless ? `<button class="small-btn on-pill" data-action="finishSession">${icon("check", 14)}Oturumu Bitir</button>` : ""}${c.isTestTrack || isEndless ? `<button class="small-btn" id="btn-weather" data-action="weatherCycle">Hava: ${WEATHER_LABEL[c.weather || "clear"]}</button>` : ""}<button class="small-btn" data-action="quickCar" title="Araç değiştir">${icon("wheel", 14)}Araç</button>${sigOrNitroActions}<button class="small-btn" id="btn-lights" data-action="lights" ${car.lights ? "" : "disabled"} title="Far uzun/kısa (L)" aria-label="Far">Far <kbd>L</kbd></button><button class="small-btn" data-action="horn" title="Korna (H)" aria-label="Korna">Korna <kbd>H</kbd></button><button class="small-btn" id="btn-camera" data-action="camera" title="Kamera açısını değiştir (C / 1-6)" aria-label="Kamera açısını değiştir">${icon("cam", 15)}<span id="cam-btn-label">${CAM_SHORT[curCam] || "Takip"}</span> <kbd>C</kbd></button><button class="small-btn" data-action="fullscreen" title="Tam ekran" aria-label="Tam ekran">${icon("full", 15)}</button><button class="small-btn" data-action="retry" title="Yeniden başlat (R)" aria-label="Yeniden başlat">${icon("repeat", 15)}Yeniden <kbd>R</kbd></button><button class="small-btn" data-action="pause" title="Oyunu duraklat" aria-label="Oyunu duraklat">${icon("pause", 14)}Duraklat <kbd>ESC</kbd></button></div></div><div class="game-frame" id="gameframe"><div class="viewport" id="viewport"></div><div class="countdown-banner" id="countdown-banner" hidden></div><div class="cam-hud hud" id="cam-hud" role="group" aria-label="Kamera açıları">${CAM_SHORT.map((lbl, idx) => `<button class="cam-btn ${idx === curCam ? "on" : ""}" data-cam="${idx}" title="${CAM_NAMES[idx]} (${idx + 1})" aria-pressed="${idx === curCam}"><b>${idx + 1}</b><span>${lbl}</span></button>`).join("")}</div><div class="health-hud hud hudpanel" role="meter" aria-label="Araç sağlamlığı" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5">${icon("shield", 20)}<div><span class="micro">ARAÇ SAĞLAMLIĞI</span><div class="health-segs" id="health"></div></div></div><div class="obj-hud hud hudpanel" id="objective" hidden></div><div class="assist-hud hud hudpanel" id="assist" hidden><span data-a="pos"></span><span data-a="ang"></span><span data-a="spd"></span></div><div class="time-hud hud hudpanel">${icon("clock", 16)}<span id="timer">00:00,0</span></div>${raceHudOverlays}<div class="backup-cam-wrap hud hudpanel" id="backup-wrap" hidden><span class="micro">GERİ KAMERA</span><canvas id="backup-cam" width="192" height="108"></canvas></div>${speedDialHtml}${hasSensors ? `<div class="sensor-hud hud hudpanel" id="sensor-hud" aria-label="Park sensörü"><div class="sensor-box"><i class="s-arc front" data-sdir="front"></i><i class="s-arc rear" data-sdir="rear"></i><i class="s-arc left" data-sdir="left"></i><i class="s-arc right" data-sdir="right"></i><i class="s-car"></i></div><div class="sensor-meta"><span class="micro">SENSÖR</span><b id="sensor-dist">—</b></div></div>` : ""}<div class="goal-hud hud hudpanel">${icon("target", 15)}<b id="dist">— m</b></div><div class="game-instruction">${icon("flag", 15)}<span id="prompt">Yeşil alana ilerle ve içinde dur.</span><i class="holdbar" id="hold"></i></div></div><div class="touchpad" aria-label="Dokunmatik sürüş kontrolleri"><div class="touch-group"><button class="touch-key" data-touch="left" aria-label="Sola dön">${icon("left")}</button><button class="touch-key" data-touch="right" aria-label="Sağa dön">${icon("chev")}</button>${car.creepGear ? `<button class="touch-key creep-touch" id="creep-touch" data-action="creep" aria-label="Hassas yavaş vites">Y</button>` : ""}</div><div class="touch-group"><button class="touch-key brakes" data-touch="brake" aria-label="El freni">${icon("brake")}</button>${isRace ? `<button class="touch-key nitro-touch" data-touch="nitro" aria-label="Nitro ateşle">N₂O</button>` : ""}<button class="touch-key" data-touch="down" aria-label="Fren ve geri vites">${icon("down")}</button><button class="touch-key gas" data-touch="up" aria-label="Gaz">${icon("up")}</button></div></div><div class="game-tip">${icon("info", 14)}<span>${c.hint}</span></div>` +
     keysFooter(true, c.mode || "park") +
     bottom()
   );
@@ -698,6 +719,12 @@ function drawPage(scroll = true) {
           : screen === "mode"
             ? modeScreen(activeHubMode)
             : home();
+  // Animate only real page changes, not in-place redraws.
+  main.classList.remove("enter");
+  if (scroll) {
+    void main.offsetWidth;
+    main.classList.add("enter");
+  }
   setNav();
   updateHeader();
   syncPreview();
@@ -769,6 +796,20 @@ function syncCamButtons(mode) {
   }
 }
 
+// Short on-screen briefing; calls out a mechanic the first time it is met.
+function showIntro(c) {
+  const frame = $("#gameframe");
+  if (!frame || !c.hint || (c.mode || "park") !== "park" || c.isTestTrack) return;
+  const seen = (x) => save.records[x.i]?.stars > 0;
+  if (seen(c)) return;
+  const fresh = !c.isCustom && !courses.some((x) => x.mech === c.mech && seen(x));
+  const el = document.createElement("div");
+  el.className = "intro-card hud hudpanel";
+  el.innerHTML = `<b>${fresh && c.mech !== "classic" ? `YENİ MEKANİK · ${MECH_LABEL[c.mech] || ""}` : "GÖREV"}</b><span></span>`;
+  el.querySelector("span").textContent = c.hint;
+  frame.append(el);
+  setTimeout(() => el.remove(), 5200);
+}
 function startCourseObj(c) {
   if (preview && !preview.disposed) {
     preview.dispose();
@@ -814,6 +855,7 @@ function startCourseObj(c) {
   view.resize();
   view.render(drive, 0.016, getCamMode());
   updateHud(true);
+  showIntro(c);
   sound.fx("start");
   prevTime = 0;
   acc = 0;
@@ -821,7 +863,7 @@ function startCourseObj(c) {
 }
 
 function startLevel(i = selectedCourse().i) {
-  if (i < 0 || i > unlocked(save)) return;
+  if (i < 0 || i >= courses.length || !isUnlocked(save, i)) return;
   startCourseObj(courses[i]);
 }
 function startTestTrack(weather = testWeather) {
@@ -1021,6 +1063,7 @@ function frame(ts) {
     k.nitro = k.nitroHold || k.nitroToggleKey;
     acc -= s;
   }
+  view.setOptions?.(save.settings);
   view.render(drive, dt, getCamMode());
   const gf = $("#gameframe");
   if (gf) gf.classList.toggle("nitro-on", Boolean(drive.nitroActive));
@@ -1249,6 +1292,7 @@ function updateHud(force = false) {
           : lostMsg
         : d.prompt;
   $("#hold").style.width = d.park * 100 + "%";
+  updateAssist(d);
   const objEl = $("#objective");
   if (objEl) {
     const txt = d.objectiveText();
@@ -1266,6 +1310,28 @@ function updateHud(force = false) {
   }
 }
 
+let holdStep = 0;
+function updateAssist(d) {
+  const el = $("#assist");
+  if (!el) return;
+  const show = d.mode === "park" && !d.isEndless && d.near && d.status === "run";
+  el.hidden = !show;
+  const step = show ? Math.floor(d.park * 3.999) : 0;
+  if (step > holdStep) sound.fx("hold", step / 4);
+  holdStep = step;
+  if (!show) return;
+  const s = parkingState(d);
+  const set = (key, ok, text) => {
+    const node = el.querySelector(`[data-a="${key}"]`);
+    if (node.textContent !== text) node.textContent = text;
+    node.classList.toggle("ok", ok);
+  };
+  set("pos", s.inside === 4, `${s.inside === 4 ? "✓" : "✕"} Köşeler ${s.inside}/4`);
+  set("ang", s.angleOk, `${s.angleOk ? "✓" : "✕"} Açı ${Math.round(s.angle)}°`);
+  if (s.needReverse) set("spd", false, "✕ Geri viteste gir");
+  else if (!s.objectives) set("spd", false, "✕ Görev eksik");
+  else set("spd", s.speedOk, s.speedOk ? "✓ Durdu" : "✕ Yavaşla");
+}
 function onDrive(type, event) {
   if (type === "sfx") {
     sound.fx(event.kind);
@@ -1292,8 +1358,8 @@ function onDrive(type, event) {
     return;
   }
   if (type === "hit") {
-    sound.fx("hit");
-    view.hit();
+    sound.fx("hit", (event.speed || 1) / 6);
+    view.hit(event);
     const f = $("#gameframe");
     f?.classList.add("impact");
     clearTimeout(hitTimer);
@@ -1308,8 +1374,25 @@ function onDrive(type, event) {
   const isBest = Boolean(isCareer && event.win && (!record.time || drive.time < record.time));
   const unlockedNow = [];
 
+  // Replays pay less; neat parking pays a bonus.
+  let precision = null,
+    bonus = 0,
+    replay = false;
+  if (event.win && mode === "park" && !c.isTestTrack) {
+    precision = precisionScore(drive);
+    bonus = precisionBonus(precision);
+    let base = event.reward;
+    if (isCareer) ({ reward: base, replay } = careerReward(base, record, event.stars, isBest));
+    if (replay) bonus = Math.round(bonus * 0.4);
+    event = { ...event, reward: base + bonus };
+  }
+  const prevBest = record?.time || null;
   latestResult = {
     ...event,
+    precision,
+    bonus,
+    replay,
+    prevBest,
     mode,
     isBest,
     isCustom: Boolean(c.isCustom),
@@ -1324,6 +1407,10 @@ function onDrive(type, event) {
   clearInput();
   sound.drive(0, false, false);
   sound.fx(event.win ? "win" : "lost");
+  if (event.win) {
+    view.celebrate?.(drive.x, drive.y, drive.z);
+    animateFinish();
+  }
   save.coins += event.reward;
 
   if (!save.hubStats) {
@@ -1353,10 +1440,12 @@ function onDrive(type, event) {
             time: drive.time,
             car: drive.car.id,
             samples: drive.ghostSamples,
+            at: Date.now(),
           };
+          pruneGhosts(save.ghosts);
         }
       }
-      desiredLevel = Math.min(courses.length - 1, c.i + 1);
+      desiredLevel = nextCourse(c.i);
       save.selected = desiredLevel;
     }
 
@@ -1393,7 +1482,41 @@ function onDrive(type, event) {
   const f = flow;
   setTimeout(() => {
     if (f === flow && screen === "game" && latestResult) resultModal();
-  }, 330);
+  }, event.win && !save.settings.reducedMotion ? 850 : 330);
+}
+// Keep the confetti moving for the moment before the result card appears.
+function animateFinish() {
+  const f = flow,
+    start = performance.now();
+  let prev = start;
+  const tick = (now) => {
+    if (f !== flow || !latestResult || !drive || now - start > 3200) return;
+    view.render(drive, Math.min(0.05, (now - prev) / 1000), getCamMode());
+    prev = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+// Stars pop one by one and the reward counts up.
+function celebrateResult() {
+  const r = latestResult;
+  if (!r?.win) return;
+  const still = save.settings.reducedMotion;
+  const el = $("#reward-count");
+  if (el) {
+    const start = performance.now();
+    const step = (now) => {
+      const t = still ? 1 : clamp((now - start - 250) / 700, 0, 1);
+      if (!el.isConnected) return;
+      el.textContent = `+${Math.round(r.reward * t * (2 - t))}`;
+      if (t < 1) requestAnimationFrame(step);
+      else sound.fx("coin");
+    };
+    step(start);
+  }
+  if (!still)
+    for (let n = 0; n < (r.stars || 0); n++)
+      setTimeout(() => dialog === "result" && latestResult === r && sound.fx("star", n * 0.25), 180 + n * 230);
 }
 
 function pauseRun() {
@@ -1494,7 +1617,7 @@ function showPause() {
         ? "SERBEST TEST PİSTİ"
         : drive.course.isCustom
           ? `ÖZEL  /  ${drive.course.name}`
-          : `PARKUR ${pad(drive.course.i + 1)}  /  ${drive.course.name}`;
+          : `PARKUR ${pad(drive.course.num)}  /  ${drive.course.name}`;
   openModal(
     "pause",
     modHeader("SÜRÜŞ OTURUMU", "Duraklatıldı.") +
@@ -1592,12 +1715,13 @@ function resultModal() {
     modHeader(
       r.isCustom
         ? `ÖZEL PARKUR  /  ${r.courseName.toLocaleUpperCase("tr-TR")}`
-        : `PARKUR ${pad(r.i + 1)}  /  ${courses[r.i].name.toLocaleUpperCase("tr-TR")}`,
+        : `PARKUR ${pad(courses[r.i].num)}  /  ${courses[r.i].name.toLocaleUpperCase("tr-TR")}`,
       title,
       false,
     ) +
-      `<div class="result-art" aria-label="${r.stars} yıldız">${r.win ? [1, 2, 3].map((n) => icon("star", 46, n <= r.stars ? "lit" : "")).join("") : icon("cone", 55)}</div>${achNote}${!r.win ? `<p class="mod-desc" style="text-align:center;margin:-4px 0 15px">${defeatDesc} ${r.reward} teselli kredisi kazandın.</p>` : ""}<div class="result-stats"><div><small>SÜRE</small><b>${formatTime(r.time)}</b></div><div><small>SAĞLAMLIK</small><b>${r.health} / ${maxHp}</b></div><div><small>ÖDÜL</small><b class="reward">${icon("token", 15)}+${r.reward}</b></div></div>${r.win ? `<p class="record-note">${final ? `${courses.length} parkurun tamamı açık. Şimdi hedef ${courses.length * 3} yıldız.` : r.isBest ? "Yeni en iyi süre & hayalet tur kaydedildi." : "Yıldızların ve kredilerin kaydedildi."}</p>` : ""}<div class="stack"><button class="primary" data-action="${r.win ? (r.isCustom ? "retry" : final ? "careerDone" : "nextLevel") : "retry"}">${r.win ? (r.isCustom ? "Tekrar oyna" : final ? "Sürücü karnesi" : "Sonraki parkur") : "Yeniden dene"}${icon("arrow", 16)}</button><div class="two-buttons"><button class="secondary" data-action="${r.win ? "retry" : "help"}">${icon(r.win ? "repeat" : "help", 14)}${r.win ? "Tekrar dene" : "Sürüş rehberi"}</button><button class="secondary" data-action="quit">${icon("home", 14)}Ana menü</button></div></div>`,
+      `<div class="result-art" aria-label="${r.stars} yıldız">${r.win ? [1, 2, 3].map((n) => icon("star", 46, n <= r.stars ? "lit" : "")).join("") : icon("cone", 55)}</div>${achNote}${!r.win ? `<p class="mod-desc" style="text-align:center;margin:-4px 0 15px">${defeatDesc} ${r.reward} teselli kredisi kazandın.</p>` : ""}<div class="result-stats"><div><small>SÜRE</small><b>${formatTime(r.time)}</b></div><div><small>SAĞLAMLIK</small><b>${r.health} / ${maxHp}</b></div><div><small>ÖDÜL</small><b class="reward">${icon("token", 15)}<span id="reward-count">+${r.reward}</span></b></div></div>${r.win && r.precision !== null ? `<p class="precision"><span>Park hassasiyeti</span><i><b style="width:${r.precision}%"></b></i><span>%${r.precision}${r.bonus ? ` · +${r.bonus} bonus` : ""}</span></p>` : ""}${r.replay ? `<p class="record-note">Tekrar sürüşü: ödülün %40'ı verildi. Daha fazla yıldız veya yeni rekor tam ödül kazandırır.</p>` : ""}${r.win ? `<p class="record-note">${final ? `${courses.length} parkurun tamamı açık. Şimdi hedef ${courses.length * 3} yıldız.` : r.isBest ? "Yeni en iyi süre & hayalet tur kaydedildi." : "Yıldızların ve kredilerin kaydedildi."}</p>` : ""}<div class="stack"><button class="primary" data-action="${r.win ? (r.isCustom ? "retry" : final ? "careerDone" : "nextLevel") : "retry"}">${r.win ? (r.isCustom ? "Tekrar oyna" : final ? "Sürücü karnesi" : "Sonraki parkur") : "Yeniden dene"}${icon("arrow", 16)}</button><div class="two-buttons"><button class="secondary" data-action="${r.win ? "retry" : "help"}">${icon(r.win ? "repeat" : "help", 14)}${r.win ? "Tekrar dene" : "Sürüş rehberi"}</button><button class="secondary" data-action="quit">${icon("home", 14)}Ana menü</button></div><small class="key-hint"><kbd>R</kbd> anında tekrar · <kbd>Enter</kbd> devam</small></div>`,
   );
+  celebrateResult();
 }
 function settingsModal(prepare = true) {
   if (prepare) prepareModal();
@@ -1608,8 +1732,11 @@ function settingsModal(prepare = true) {
     "settings",
     modHeader("TERMİNAL  /  TERCİHLER", "Ayarlar.") +
       sw("sfx", "Ses efektleri", "Motor, temas, korna ve arayüz sesleri.") +
-      sw("music", "Garaj radyosu", "Sentezlenmiş, hafif bir sürüş ritmi.") +
+      sw("music", "Müzik", "Sentezlenmiş, hafif bir sürüş parçası.") +
       `<div class="settings-row"><label for="volume">Ses düzeyi <small id="vol-value">%${Math.round(s.volume * 100)}</small></label><input id="volume" type="range" min="0" max="100" value="${Math.round(s.volume * 100)}"></div>` +
+      `<div class="settings-row"><label for="music-volume">Müzik düzeyi <small id="music-value">%${Math.round(s.musicVolume * 100)}</small></label><input id="music-volume" type="range" min="0" max="100" value="${Math.round(s.musicVolume * 100)}"></div>` +
+      sw("reducedMotion", "Hareketi azalt", "Sarsıntı, konfeti ve arayüz animasyonlarını kapat.") +
+      sw("lowQuality", "Düşük grafik kalitesi", "Zayıf cihazlar için gölgeleri ve çözünürlüğü düşür.") +
       sw("overview", "Geniş kamera", "Takip yerine tüm parkuru üstten göster.") +
       sw("simGear", "Manuel P/R/N/D vites", "Geri veya ileri gitmek için Q/E ile vites seç.") +
       sw("backupCam", "Geri görüş kamerası", "Geri viteste sağ üstte canlı arka kamera aç.") +
@@ -1665,7 +1792,7 @@ function helpModal() {
         )
         .join(
           "",
-        )}</div><div class="key-list"><div><kbd>SPACE</kbd>Drift / El freni</div><div><kbd>SHIFT</kbd>Nitro basılı tut</div><div><kbd>X</kbd>Nitro Aç/Kapa (Tek tık)</div><div><kbd>F</kbd>Hassas vites</div><div><kbd>Z</kbd><kbd>B</kbd>Sinyal & Dörtlü</div><div><kbd>H</kbd><kbd>L</kbd>Korna & Far</div><div><kbd>C</kbd><kbd>1-6</kbd>Kamera (6 açı)</div></div><div class="mod-actions"><button class="primary" data-action="${latestResult ? "backResult" : "close"}">Anladım ${icon("check", 15)}</button></div>`,
+        )}</div><div class="key-list"><div><kbd>R</kbd>Anında yeniden başlat</div><div><kbd>SPACE</kbd>Drift / El freni</div><div><kbd>SHIFT</kbd>Nitro basılı tut</div><div><kbd>X</kbd>Nitro Aç/Kapa (Tek tık)</div><div><kbd>F</kbd>Hassas vites</div><div><kbd>Z</kbd><kbd>B</kbd>Sinyal & Dörtlü</div><div><kbd>H</kbd><kbd>L</kbd>Korna & Far</div><div><kbd>C</kbd><kbd>1-6</kbd>Kamera (6 açı)</div></div><div class="mod-actions"><button class="primary" data-action="${latestResult ? "backResult" : "close"}">Anladım ${icon("check", 15)}</button></div>`,
     true,
   );
 }
@@ -1674,7 +1801,7 @@ function recordsModal() {
   openModal(
     "records",
     modHeader("KARİYER  /  İSTATİSTİK", "Sürücü karnesi.") +
-      `<div class="record-nums"><div><b>${completion(save)}/${courses.length}</b>Tamamlanan</div><div><b>${starCount(save)}/${courses.length * 3}</b>Yıldız</div><div><b>${save.coins}</b>Kredi</div></div><div class="record-list">${courses.map((c, i) => `<div class="record-line"><span class="mono">${pad(i + 1)}</span><span>${c.name}</span>${uiStars(save.records[i]?.stars || 0, 12)}<span class="mono time">${save.records[i]?.time ? formatTime(save.records[i].time) : "—"}</span></div>`).join("")}</div><div class="mod-actions"><button class="primary" data-action="close">Tamam ${icon("check", 15)}</button></div>`,
+      `<div class="record-nums"><div><b>${completion(save)}/${courses.length}</b>Tamamlanan</div><div><b>${starCount(save)}/${courses.length * 3}</b>Yıldız</div><div><b>${save.coins}</b>Kredi</div></div><div class="record-list">${ORDER.map((i) => [courses[i], i]).map(([c, i]) => `<div class="record-line"><span class="mono">${pad(c.num)}</span><span>${c.name}</span>${uiStars(save.records[i]?.stars || 0, 12)}<span class="mono time">${save.records[i]?.time ? formatTime(save.records[i].time) : "—"}</span></div>`).join("")}</div><div class="mod-actions"><button class="primary" data-action="close">Tamam ${icon("check", 15)}</button></div>`,
     true,
   );
 }
@@ -1876,7 +2003,7 @@ function act(id) {
       const car = CARS[garageIndex];
       const mod = getMod(car.id);
       if (!mod.spoiler) {
-        const cost = save.freeplay ? 0 : 180;
+        const cost = 180;
         if (save.coins < cost) {
           toast(`GT arka kanat için ${cost - save.coins} kredi daha gerekiyor.`);
           break;
@@ -1989,7 +2116,7 @@ function act(id) {
       break;
     case "nextLevel":
       if (latestResult?.win && !latestResult.isCustom)
-        startLevel(Math.min(courses.length - 1, latestResult.i + 1));
+        startLevel(nextCourse(latestResult.i));
       break;
     case "freeplay":
       save.freeplay = !save.freeplay;
@@ -2047,6 +2174,7 @@ function act(id) {
 function init() {
   document.querySelector("#root").innerHTML =
     header() + `<main id="main" class="site"></main>`;
+  applyOptions();
   drawPage();
   document.addEventListener("click", (e) => {
     let b = e.target.closest("button");
@@ -2120,7 +2248,7 @@ function init() {
       if (!uDef) return;
       const lv = mod[uDef.key] || 0;
       if (lv >= uDef.max) return;
-      const cost = save.freeplay ? 0 : uDef.prices[lv];
+      const cost = uDef.prices[lv];
       if (save.coins < cost) {
         toast(`Yükseltme için ${cost - save.coins} kredi daha gerekiyor.`);
         return;
@@ -2139,7 +2267,7 @@ function init() {
       const mod = getMod(car.id);
       const sw = PAINT_SWATCHES.find((x) => x.id === b.dataset.paint);
       if (!sw || mod.paint === sw.hex) return;
-      const cost = save.freeplay || sw.hex === null ? 0 : sw.price;
+      const cost = sw.hex === null ? 0 : sw.price;
       if (save.coins < cost) {
         toast(`Boya için ${cost - save.coins} kredi daha gerekiyor.`);
         return;
@@ -2156,7 +2284,7 @@ function init() {
       const mod = getMod(car.id);
       const rm = RIM_STYLES.find((x) => x.id === b.dataset.rim);
       if (!rm || mod.rim === rm.id) return;
-      const cost = save.freeplay || rm.id === "stock" ? 0 : rm.price;
+      const cost = rm.id === "stock" ? 0 : rm.price;
       if (save.coins < cost) {
         toast(`Jant için ${cost - save.coins} kredi daha gerekiyor.`);
         return;
@@ -2254,14 +2382,17 @@ function init() {
     }
     if (b.dataset.switch) {
       let k = b.dataset.switch;
-      if (!["sfx", "music", "overview", "simGear", "backupCam", "ghost"].includes(k)) return;
+      if (!["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality"].includes(k)) return;
       save.settings[k] = !save.settings[k];
       if (k === "overview") {
         save.settings.cameraMode = save.settings.overview ? 1 : 0;
       }
       b.setAttribute("aria-checked", String(save.settings[k]));
       sound.apply();
+      applyOptions();
       persist();
+      if (drive && paused && (k === "lowQuality" || k === "reducedMotion"))
+        view.render(drive, 0.016, getCamMode());
       if (drive && k === "simGear") {
         drive.simGear = Boolean(save.settings.simGear);
         if (screen === "game") {
@@ -2285,6 +2416,11 @@ function init() {
       $("#vol-value").textContent = "%" + e.target.value;
       sound.apply();
       persist();
+    } else if (e.target.id === "music-volume") {
+      save.settings.musicVolume = clamp(Number(e.target.value) / 100, 0, 1);
+      $("#music-value").textContent = "%" + e.target.value;
+      sound.apply();
+      persist();
     } else if (e.target.id === "ed-name") {
       editorDraft.name = e.target.value;
     }
@@ -2299,6 +2435,12 @@ function init() {
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (dialog) {
+      if (e.code === "KeyR" && !e.repeat && (dialog === "result" || dialog === "pause")) {
+        e.preventDefault();
+        closeDialog(false);
+        act("retry");
+        return;
+      }
       if (e.key === "Tab") {
         const btn = $$(
           "#modal button:not(:disabled),#modal input:not(:disabled)",

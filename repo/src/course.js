@@ -176,6 +176,24 @@ export const courses = [
   ...specs.map((_, i) => makeCourse(i)),
   ...buildExtraCourses(specs.length),
 ];
+
+// Career play order. Indices stay the permanent course identity (saves and ghosts
+// are keyed by them); only the order of play and the shown number follow this list.
+// The three hard classic corridors and the early trailer finals move to the start of
+// the hard block so new players meet one mechanic at a time before them.
+const span = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+export const ORDER = [
+  ...span(0, 6),
+  ...span(10, 63),
+  ...span(68, 93),
+  ...span(7, 9),
+  ...span(64, 67),
+  ...span(94, courses.length - 1),
+];
+ORDER.forEach((i, pos) => (courses[i].num = pos + 1));
+export const nextCourse = (i) => ORDER[Math.min(ORDER.length - 1, ORDER.indexOf(i) + 1)];
+export const isUnlocked = (s, i) =>
+  Boolean(s.freeplay || s.records[i]?.stars > 0 || i === unlocked(s));
 export function mapSVG(c, compact = false) {
   let { minX, maxX, minZ, maxZ } = c.box;
   const dest = c.goal,
@@ -408,8 +426,17 @@ export function newSave() {
       simGear: false,
       backupCam: true,
       ghost: true,
+      musicVolume: 0.6,
+      reducedMotion: false,
+      lowQuality: false,
     },
   };
+}
+// Ghost laps are the only large save data: keep the newest ones.
+export function pruneGhosts(ghosts, max = 30) {
+  const keys = Object.keys(ghosts).sort((a, b) => (ghosts[b].at || 0) - (ghosts[a].at || 0));
+  for (const k of keys.slice(max)) delete ghosts[k];
+  return ghosts;
 }
 export function validateSave(raw) {
   let s = newSave();
@@ -431,14 +458,14 @@ export function validateSave(raw) {
       : "volt";
   for (let i = 0; i < courses.length; i++) {
     let r = raw.records?.[i];
-    if (!r || typeof r !== "object") break;
+    if (!r || typeof r !== "object") continue;
     s.records[i] = {
       stars: integer(r.stars, 3),
       time: Number.isFinite(r.time) && r.time > 0 ? r.time : null,
     };
-    if (!s.records[i].stars) break;
   }
-  s.selected = clamp(integer(raw.selected), 0, unlocked(s));
+  s.selected = clamp(integer(raw.selected), 0, courses.length - 1);
+  if (!isUnlocked(s, s.selected)) s.selected = unlocked(s);
   s.attempts = integer(raw.attempts);
   s.parks = integer(raw.parks);
 
@@ -483,15 +510,15 @@ export function validateSave(raw) {
   }
 
   if (raw.ghosts && typeof raw.ghosts === "object") {
-    let keptGhosts = 0;
-    for (const [k, arr] of Object.entries(raw.ghosts)) {
-      if (keptGhosts >= 30) break;
+    for (const [k, ghost] of Object.entries(raw.ghosts)) {
       const idx = Number(k);
       if (!Number.isInteger(idx) || idx < 0 || idx >= courses.length) continue;
-      if (!Array.isArray(arr) || arr.length < 2) continue;
+      // The game stores {time, car, samples}; a bare sample array is also accepted.
+      const list = Array.isArray(ghost) ? ghost : ghost?.samples;
+      if (!Array.isArray(list)) continue;
       const clean = [];
-      for (let j = 0; j < Math.min(1500, arr.length); j++) {
-        const pt = arr[j];
+      for (let j = 0; j < Math.min(1500, list.length); j++) {
+        const pt = list[j];
         if (
           Array.isArray(pt) &&
           pt.length >= 5 &&
@@ -500,11 +527,15 @@ export function validateSave(raw) {
           clean.push([+pt[0].toFixed(2), +pt[1].toFixed(2), +pt[2].toFixed(2), +pt[3].toFixed(2), +pt[4].toFixed(3)]);
         }
       }
-      if (clean.length >= 2) {
-        s.ghosts[String(idx)] = clean;
-        keptGhosts++;
-      }
+      if (clean.length >= 2)
+        s.ghosts[String(idx)] = {
+          time: Number.isFinite(ghost.time) ? ghost.time : null,
+          car: typeof ghost.car === "string" ? ghost.car : "volt",
+          at: Number.isFinite(ghost.at) ? ghost.at : 0,
+          samples: clean,
+        };
     }
+    pruneGhosts(s.ghosts);
   }
 
   if (Array.isArray(raw.customCourses)) {
@@ -525,20 +556,23 @@ export function validateSave(raw) {
   }
 
   if (raw.settings) {
-    for (let k of ["sfx", "music", "overview", "simGear", "backupCam", "ghost"])
+    for (let k of ["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality"])
       if (typeof raw.settings[k] === "boolean") s.settings[k] = raw.settings[k];
     if (Number.isFinite(raw.settings.volume))
       s.settings.volume = clamp(raw.settings.volume, 0, 1);
+    if (Number.isFinite(raw.settings.musicVolume))
+      s.settings.musicVolume = clamp(raw.settings.musicVolume, 0, 1);
     if (Number.isFinite(raw.settings.cameraMode))
       s.settings.cameraMode = clamp(Math.floor(raw.settings.cameraMode), 0, 5);
     else if (s.settings.overview) s.settings.cameraMode = 1;
   }
   return s;
 }
+// Index of the career frontier: the first course in play order without stars.
 export function unlocked(s) {
   if (s.freeplay) return courses.length - 1;
-  const first = s.records.findIndex((r) => !r.stars);
-  return first < 0 ? courses.length - 1 : first;
+  const first = ORDER.find((i) => !s.records[i]?.stars);
+  return first === undefined ? courses.length - 1 : first;
 }
 export const starCount = (s) => s.records.reduce((a, r) => a + r.stars, 0);
 export const completion = (s) => s.records.filter((r) => r.stars > 0).length;

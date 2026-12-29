@@ -5,6 +5,7 @@ const dir = new URL(".", import.meta.url);
 process.chdir(fileURLToPath(dir));
 const bundled = await build({
   entryPoints: ["src/app.js"],
+  tsconfigRaw: "{}", // never inherit a tsconfig from a parent folder
   bundle: true,
   minify: true,
   target: "es2020",
@@ -41,7 +42,7 @@ const notices = (
     ),
   )
 ).join("\n\n");
-const html = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#151819"><meta name="description" content="PARKSHIFT: 10 parkur, 2 araç ve hassas manevralar. Klavye veya dokunmatik kontrollerle oynanan çevrimdışı arcade park simülatörü."><title>PARKSHIFT — Arcade Park Simülatörü</title><link rel="icon" href="data:image/svg+xml;base64,${favicon}"><style>${css}</style></head><body><div id="root"></div><div class="overlay" id="overlay" hidden><section class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"></section></div><div class="toast" role="status" aria-live="polite" id="toast"></div><noscript><div class="notemplate">PARKSHIFT'i oynamak için tarayıcında JavaScript'i etkinleştir.</div></noscript><script type="text/plain" id="third-party-notices">${notices}</script><script>${bundled.outputFiles[0].text.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
+const html = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#151819"><meta name="description" content="PARKSHIFT: 120 parkur, 54 araç, 6 oyun modu ve hassas park manevraları. Klavye veya dokunmatik kontrollerle oynanan çevrimdışı arcade park simülatörü."><title>PARKSHIFT — Arcade Park Simülatörü</title><link rel="icon" href="data:image/svg+xml;base64,${favicon}"><style>${css}</style></head><body><div id="root"></div><div class="overlay" id="overlay" hidden><section class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"></section></div><div class="toast" role="status" aria-live="polite" id="toast"></div><noscript><div class="notemplate">PARKSHIFT'i oynamak için tarayıcında JavaScript'i etkinleştir.</div></noscript><script type="text/plain" id="third-party-notices">${notices}</script><script>${bundled.outputFiles[0].text.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 await writeFile("PARKSHIFT.html", html);
 console.log(
   "PARKSHIFT.html — " +

@@ -477,7 +477,11 @@ export function buildExtraCourses(startIndex = 10) {
       w: 26,
       d: 40,
       startY: 3.2,
-      goal: { x: 0, z: -28.5, h: Math.PI, width: 4.2, length: 7.4, y: 0 },
+      goal: { x: 6.5, z: -28.5, h: Math.PI, width: 4.2, length: 7.4, y: 0 },
+      parkedCars: [
+        { x: 0.6, z: -29, h: Math.PI, model: "taxi", color: "#f2c12e" },
+        { x: -4.5, z: -29, h: Math.PI, model: "nova", color: "#5e7488" },
+      ],
       elevators: [
         { id: "e1", x: 0, z: -13.0, w: 4.8, l: 7.8, fromY: 3.2, toY: 0, rotateDeg: 0 },
       ],
@@ -1103,7 +1107,7 @@ export function buildExtraCourses(startIndex = 10) {
       goal: { x: 5.5, z: -24, h: Math.PI, width: 4.7, length: 8.0, y: 0 },
       cones: [
         { x: -3.5, z: -10 }, { x: 4.5, z: -12 },
-        { x: -4.5, z: -18 }, { x: 3.5, z: -20 },
+        { x: -4.5, z: -18 }, { x: 0.8, z: -20 },
       ],
       hint: "Buzlu zeminde araç biraz daha uzun kayar; erken fren yap ve nazikçe dön.",
     }),
