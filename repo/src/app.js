@@ -296,7 +296,7 @@ function home() {
     idx = CARS.findIndex((x) => x.id === car.id),
     total = starCount(save),
     mod = getMod(car.id),
-    hasPhoto = (car.id === "volt" || car.id === "nova") && !mod.paint && mod.rim === "stock" && !mod.spoiler;
+    hasPhoto = false; // the home hero always shows the live model
   const unclaimed = save.quests.items.filter((q) => q.progress >= q.target && !q.claimed).length;
   return (
     utility("TERMİNAL", "SİMÜLASYON MERKEZİ") +

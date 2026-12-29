@@ -3,7 +3,6 @@ import { Effects } from "./vfx.js";
 import { parkingState } from "./assist.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
-  material,
   box,
   cyl,
   beam,
@@ -15,7 +14,17 @@ import {
   buildTrailerModel,
   buildGhostCar,
 } from "./model.js";
+import { toon, addWorldLights, setInkVisible, TONE_MAPPING, EXPOSURE } from "./art.js";
+import { districtFor, groundTexture, buildSurroundings, buildWater, buildObstacles, coneInstances, barrelProp, buildTrackside } from "./world.js";
+export { TONE_MAPPING, EXPOSURE, addWorldLights };
+export const PREVIEW_BG = "#8d8494";
 import { CARS, clamp } from "./course.js";
+
+const REPAINT = {
+  "#394747": "#4a3d5e", "#8e9b96": "#9a9cb4", "#a7ada4": "#f6e7c4", "#cbab4a": "#ffbf3f", "#414844": "#352a44",
+  "#929b92": "#c3ae9d", "#737c72": "#706678", "#4c656b": "#3f7f9e", "#5e706d": "#6d5f86",
+};
+const material = (color) => toon(REPAINT[color] || color);
 
 const isSoftwareGl = (() => {
   try {
@@ -49,6 +58,51 @@ function surfaceTex(c) {
   t.anisotropy = 8;
   return t;
 }
+function stencils(ctx, key, b, r) {
+  const n = Math.round(((b.maxX - b.minX) * (b.maxZ - b.minZ)) / 90);
+  ctx.save();
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (let i = 0; i < n; i++) {
+    ctx.save();
+    ctx.translate(b.minX + 3 + r() * (b.maxX - b.minX - 6), b.minZ + 3 + r() * (b.maxZ - b.minZ - 6));
+    ctx.rotate((r() - 0.5) * 1.2);
+    ctx.globalAlpha = 0.2;
+    ctx.strokeStyle = ctx.fillStyle = ["#ffd9a0", "#ffb3c6", "#a8e6ff"][i % 3];
+    ctx.lineWidth = 0.11;
+    ctx.beginPath();
+    if (key === "mahalle") {
+      // Chalk hopscotch.
+      for (let j = 0; j < 4; j++) ctx.rect(j % 2 ? -0.8 : -0.4, -j * 0.8, j % 2 ? 0.8 : 0.8, 0.8), j % 2 && ctx.rect(0, -j * 0.8, 0.8, 0.8);
+      ctx.moveTo(0.8, -3.2);
+      ctx.arc(0, -3.2, 0.8, 0, Math.PI, true);
+    } else if (key === "liman") {
+      // Anchor.
+      ctx.moveTo(0, -0.9); ctx.lineTo(0, 1); ctx.moveTo(-0.55, -0.55); ctx.lineTo(0.55, -0.55);
+      ctx.moveTo(1, 0.25); ctx.quadraticCurveTo(0.8, 1.1, 0, 1); ctx.quadraticCurveTo(-0.8, 1.1, -1, 0.25);
+      ctx.moveTo(0.3, -1.2); ctx.arc(0, -1.2, 0.3, 0, Math.PI * 2);
+    } else if (key === "sanayi") {
+      // Oil stains and a gear stencil.
+      for (let j = 0; j < 16; j++) { const a = (j / 16) * Math.PI * 2, R = j % 2 ? 1 : 0.75; ctx[j ? "lineTo" : "moveTo"](Math.cos(a) * R, Math.sin(a) * R); }
+      ctx.closePath(); ctx.moveTo(0.35, 0); ctx.arc(0, 0, 0.35, 0, Math.PI * 2);
+    } else if (key === "lunapark") {
+      for (let j = 0; j < 10; j++) { const a = (j / 10) * Math.PI * 2, R = j % 2 ? 0.42 : 1.05; ctx[j ? "lineTo" : "moveTo"](Math.cos(a) * R, Math.sin(a) * R); }
+      ctx.closePath();
+    } else if (key === "sahil") {
+      // Waves and a fish.
+      for (let j = 0; j < 3; j++) { ctx.moveTo(-1.4, j * 0.45); for (let k = 0; k < 4; k++) ctx.quadraticCurveTo(-1.05 + k * 0.7, j * 0.45 - 0.3, -0.7 + k * 0.7, j * 0.45); }
+      ctx.moveTo(0.7, -0.8); ctx.quadraticCurveTo(0, -1.5, -0.7, -0.8); ctx.quadraticCurveTo(0, -0.1, 0.7, -0.8); ctx.lineTo(1.1, -1.15); ctx.lineTo(1.1, -0.45); ctx.lineTo(0.7, -0.8);
+    } else {
+      // Wind-blown snow.
+      ctx.globalAlpha = 0.16; ctx.fillStyle = "#f4f7ff";
+      for (let j = 0; j < 5; j++) ctx.ellipse(j * 0.55 - 1.1, Math.sin(j * 2.1) * 0.25, 0.7, 0.3, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.beginPath();
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function roadArt(course) {
   const b = course.box,
     ww = b.maxX - b.minX,
@@ -70,6 +124,13 @@ export function roadArt(course) {
       im.data[j + 2] = (course.ice ? 176 : 93) + t;
       im.data[j + 3] = 255;
     }
+  }
+  const lot = new T.Color(districtFor(course).lot).getHex(T.SRGBColorSpace);
+  for (let j = 0; j < im.data.length; j += 4) {
+    const t = (im.data[j] - (course.ice ? 128 : 89)) * 0.45;
+    im.data[j] = ((lot >> 16) & 255) + t;
+    im.data[j + 1] = ((lot >> 8) & 255) + t;
+    im.data[j + 2] = (lot & 255) + t;
   }
   ctx.putImageData(im, 0, 0);
   ctx.setTransform(
@@ -152,13 +213,13 @@ export function roadArt(course) {
     }
   } else if (course.mode === "race" && course.race?.loop) {
     // Grass/gravel track apron and continuous circuit racing ribbon
-    ctx.fillStyle = "#3f4c3d";
+    ctx.fillStyle = "#6fa765";
     ctx.fillRect(b.minX, b.minZ, ww, dd);
     const loopPts = [...course.race.loop, course.race.loop[0]];
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     path(loopPts);
-    ctx.strokeStyle = "#b84336";
+    ctx.strokeStyle = "#d9463e";
     ctx.lineWidth = 14.6;
     ctx.stroke();
     path(loopPts);
@@ -166,7 +227,7 @@ export function roadArt(course) {
     ctx.lineWidth = 13.4;
     ctx.stroke();
     path(loopPts);
-    ctx.strokeStyle = "#3b4244";
+    ctx.strokeStyle = "#5a5068";
     ctx.lineWidth = 12.6;
     ctx.stroke();
     ctx.save();
@@ -192,7 +253,7 @@ export function roadArt(course) {
     ctx.restore();
   } else if (course.mode === "drag" && course.drag) {
     // Twin-lane quarter-km drag strip with launch pads and distance ticks
-    ctx.fillStyle = "#343b3d";
+    ctx.fillStyle = "#544a63";
     ctx.fillRect(-8.5, b.minZ + 2, 17, dd - 4);
     ctx.strokeStyle = "rgba(240,244,228,.75)";
     ctx.lineWidth = 0.24;
@@ -224,11 +285,11 @@ export function roadArt(course) {
     }
   } else if ((course.mode === "city" || course.mode === "taxi") && course.city) {
     // Sidewalk city block bases and wide 14m dark asphalt avenues with yellow dividers & crosswalks
-    ctx.fillStyle = "#485250";
+    ctx.fillStyle = "#d9bb98";
     ctx.fillRect(b.minX, b.minZ, ww, dd);
     const avX = course.city.avenuesX || [-36, 0, 36];
     const avZ = course.city.avenuesZ || [-72, -36, 0];
-    ctx.fillStyle = "#343b3d";
+    ctx.fillStyle = "#544a63";
     for (const x of avX) ctx.fillRect(x - 7, b.minZ, 14, dd);
     for (const z of avZ) ctx.fillRect(b.minX, z - 7, ww, 14);
     ctx.strokeStyle = "rgba(242,196,75,.68)";
@@ -286,6 +347,7 @@ export function roadArt(course) {
       ctx.stroke();
     }
   }
+  if (!course.mode || course.mode === "park") stencils(ctx, districtFor(course).key, b, rng(73 + course.i));
   // Exterior hatching, white edge lines and drain covers.
   ctx.strokeStyle = "#cec4a0";
   ctx.lineWidth = 0.11;
@@ -379,13 +441,14 @@ export function roadArt(course) {
 function signTexture(title, sub, dark = true) {
   let c = canvas(768, 184),
     p = c.getContext("2d");
-  p.fillStyle = dark ? "#273235" : "#b9c1b8";
+  p.fillStyle = dark ? "#3d2b4f" : "#fff1d0";
   p.fillRect(0, 0, 768, 184);
-  p.fillStyle = "#c9ef5a";
-  p.fillRect(20, 29, 10, 127);
+  p.strokeStyle = "#ffbf3f";
+  p.lineWidth = 12;
+  p.strokeRect(6, 6, 756, 172);
   p.fillStyle = dark ? "#e5eadf" : "#293a3b";
   p.font = "italic bold 88px sans-serif";
-  p.fillText(title, 48, 106);
+  p.fillText(title, 48, 106, 670);
   p.font = "bold 24px monospace";
   p.fillText(sub, 52, 149);
   return surfaceTex(c);
@@ -469,12 +532,12 @@ function buildRaceTrack3D(scene, course, savedMaterials, material, isNight, dynR
         ? "#2a201a"
         : "#1a2420"
     : biome === "canyon"
-      ? "#7c573c"
+      ? "#c98552"
       : biome === "city"
-        ? "#292f34"
+        ? "#6d6478"
         : biome === "coastal"
-          ? "#536e48"
-          : "#394d38";
+          ? "#8fbb78"
+          : "#6fa765";
   gctx.fillStyle = groundHex;
   gctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 1800; i++) {
@@ -505,8 +568,8 @@ function buildRaceTrack3D(scene, course, savedMaterials, material, isNight, dynR
 
   // Coastal track: turquoise sea & sandy shoreline on east bay
   if (biome === "coastal") {
-    const sandM = material(isNight ? "#4d473b" : "#c7b184", 0.03, 0.94);
-    const seaM = material(isNight ? "#0d293a" : "#1e6f8c", 0.25, 0.35);
+    const sandM = material(isNight ? "#4d473b" : "#efd59c");
+    const seaM = material(isNight ? "#0d293a" : "#3f9fbe");
     const sandPlane = mesh(scene, new T.PlaneGeometry(90, dd + 200), sandM, b.maxX + 18, -0.05, cz);
     sandPlane.rotation.x = -Math.PI / 2;
     const seaPlane = mesh(scene, new T.PlaneGeometry(180, dd + 240), seaM, b.maxX + 98, -0.03, cz);
@@ -516,7 +579,7 @@ function buildRaceTrack3D(scene, course, savedMaterials, material, isNight, dynR
   // High-contrast racing asphalt CanvasTexture (edge kerbs, white borders, dashed centerline)
   const roadC = canvas(512, 256);
   const rctx = roadC.getContext("2d");
-  rctx.fillStyle = "#32383b";
+  rctx.fillStyle = "#584e68";
   rctx.fillRect(0, 0, 512, 256);
   const rrng = rng(912 + (course.trackIndex || 1));
   for (let i = 0; i < 2400; i++) {
@@ -598,12 +661,12 @@ function buildRaceTrack3D(scene, course, savedMaterials, material, isNight, dynR
   const yBias = [0.015, -0.01, -0.08, -0.22];
   const lowCols = isNight
     ? ["#3e4347", "#2b372f", "#223027", groundHex].map((hx) => new T.Color(hx))
-    : ["#656b66", "#546349", "#46583e", groundHex].map((hx) => new T.Color(hx));
+    : ["#c3ae9d", "#86ad6a", "#7aa862", groundHex].map((hx) => new T.Color(hx));
   const cliffCols = isNight
     ? ["#474f59", "#373e47", "#2a3038", groundHex].map((hx) => new T.Color(hx))
     : biome === "canyon"
-      ? ["#8b7968", "#9f6c4a", "#815137", groundHex].map((hx) => new T.Color(hx))
-      : ["#798084", "#6b6e68", "#585c57", groundHex].map((hx) => new T.Color(hx));
+      ? ["#d99a6c", "#c0714a", "#a85d42", groundHex].map((hx) => new T.Color(hx))
+      : ["#b3a9bf", "#948aa8", "#7a7291", groundHex].map((hx) => new T.Color(hx));
   const tmpColor = new T.Color();
 
   let vertBase = 0;
@@ -706,8 +769,8 @@ function buildRaceTrack3D(scene, course, savedMaterials, material, isNight, dynR
       gantry.add(sq);
     }
   }
-  const towerM = material("#323c3f", 0.35, 0.5);
-  const accentM = material("#d5fc61", 0.1, 0.4);
+  const towerM = material("#453b52");
+  const accentM = material("#ffbf3f");
   for (const sx of [-1, 1]) {
     box(gantry, 0.52, 5.8, 0.58, sx * (halfW + 1.05), 2.9, 0, towerM);
     box(gantry, 0.62, 0.35, 0.68, sx * (halfW + 1.05), 0.25, 0, accentM);
@@ -951,8 +1014,8 @@ export class View3D {
     this.r.outputColorSpace = T.SRGBColorSpace;
     this.r.shadowMap.enabled = !isSoftwareGl;
     this.r.shadowMap.type = T.PCFSoftShadowMap;
-    this.r.toneMapping = T.ACESFilmicToneMapping;
-    this.r.toneMappingExposure = 1.08;
+    this.r.toneMapping = TONE_MAPPING;
+    this.r.toneMappingExposure = EXPOSURE;
     // Negative near: wide views of large maps reach behind the camera position.
     this.cam = new T.OrthographicCamera(-10, 10, 10, -10, -240, 480);
     this.hoodCam = new T.PerspectiveCamera(66, 1.6, 0.15, 420);
@@ -1045,7 +1108,8 @@ export class View3D {
       cz = (b.minZ + b.maxZ) / 2;
     const largeMap = Math.max(ww, dd) > 70;
     this.sunFollow = largeMap;
-    const bgHex = isNight ? "#0e151c" : isFog ? "#b4c0be" : isRain ? "#6f8086" : "#a4b6b4";
+    const district = districtFor(course);
+    const bgHex = isNight ? "#1d1a3a" : isFog ? "#d5cbd8" : isRain ? "#7d86a6" : district.sky;
     scene.background = new T.Color(bgHex);
     scene.fog = isFog
       ? new T.Fog(bgHex, 14, 42)
@@ -1054,39 +1118,9 @@ export class View3D {
         : isRain
           ? new T.Fog(bgHex, 42, largeMap ? 165 : 108)
           : new T.Fog(bgHex, largeMap ? 95 : 60, largeMap ? 260 : 132);
-    scene.add(
-      new T.HemisphereLight(
-        isNight ? "#5d7ba1" : "#eff8ff",
-        isNight ? "#272d30" : "#9b9b7f",
-        isNight ? 0.62 : isFog ? 1.58 : isRain ? 1.32 : 1.85,
-      ),
-    );
-    this.sun = new T.DirectionalLight(
-      isNight ? "#9ab6e0" : "#fff1d5",
-      isNight ? 0.92 : isFog ? 2.15 : isRain ? 2.02 : 3.12,
-    );
-    this.sun.position.set(cx - 16, 34, cz + 9);
-    this.sun.target.position.set(cx, 0, cz);
-    scene.add(this.sun, this.sun.target);
-    this.sun.castShadow = true;
     const span = largeMap ? 38 : Math.max(ww, dd) * 0.66 + 6;
-    Object.assign(this.sun.shadow.camera, {
-      left: -span,
-      right: span,
-      top: span,
-      bottom: -span,
-      near: 0.1,
-      far: 110,
-    });
-    this.sun.shadow.mapSize.set(1536, 1536);
-    this.sun.shadow.normalBias = 0.022;
-    this.sun.shadow.bias = -0.00027;
-    let cloud = new T.DirectionalLight(
-      isNight ? "#3f5978" : "#c1e1f7",
-      isNight ? 0.34 : 0.52,
-    );
-    cloud.position.set(7, 6, -10);
-    scene.add(cloud);
+    this.sun = addWorldLights(scene, cx, cz, span, isNight ? "night" : isFog ? "fog" : isRain ? "rain" : "clear");
+    this.fogRange = scene.fog ? [scene.fog.near, scene.fog.far] : null;
     let staticG = new T.Group();
     scene.add(staticG);
     const charcoal = material("#394747"),
@@ -1103,56 +1137,22 @@ export class View3D {
 
     if (isSplineRace) {
       buildRaceTrack3D(scene, course, this.savedMaterials, material, isNight, this.dynRaceLights);
+      buildTrackside(scene, course);
     } else {
-      const slab = canvas(512, 512),
-        sl = slab.getContext("2d"),
-        rsl = rng(4801),
-        pixels = sl.createImageData(512, 512);
-      for (let j = 0; j < pixels.data.length; j += 4) {
-        const q = (rsl() - 0.5) * 12;
-        pixels.data[j] = 101 + q;
-        pixels.data[j + 1] = 112 + q;
-        pixels.data[j + 2] = 110 + q;
-        pixels.data[j + 3] = 255;
-      }
-      sl.putImageData(pixels, 0, 0);
-      for (let i = 0; i < 4; i++)
-        for (let j = 0; j < 4; j++) {
-          sl.fillStyle = `rgba(32,42,42,${rsl() * 0.07})`;
-          sl.fillRect(128 * i, 128 * j, 128, 128);
-          sl.fillStyle = "#414c4a";
-          sl.fillRect(128 * i, 128 * j, 0.9, 128);
-          sl.fillRect(128 * i, 128 * j, 128, 0.9);
-          sl.fillStyle = "#8a9185";
-          sl.fillRect(128 * i + 1, 128 * j, 0.6, 128);
-        }
-      const tile = surfaceTex(slab);
-      tile.wrapS = tile.wrapT = T.RepeatWrapping;
-      tile.repeat.set(13, 13);
-      const tiled = new T.MeshStandardMaterial({ map: tile, roughness: 0.97 });
-      this.savedMaterials.push(tiled);
       const apronW = Math.max(250, ww + 90);
       const apronD = Math.max(250, dd + 90);
-      const apron = mesh(
-        scene,
-        new T.PlaneGeometry(apronW, apronD),
-        tiled,
-        cx,
-        -0.301,
-        cz,
-      );
+      const tiled = new T.MeshLambertMaterial({ map: groundTexture(district, apronW / 5, apronD / 5) });
+      this.savedMaterials.push(tiled);
+      const apron = mesh(scene, new T.PlaneGeometry(apronW, apronD, 12, 12), tiled, cx, -0.301, cz);
       apron.rotation.x = -Math.PI / 2;
       apron.castShadow = false;
       box(staticG, ww + 0.42, 0.32, dd + 0.42, cx, -0.18, cz, cement);
-      const rm = new T.MeshStandardMaterial({
-        map: surfaceTex(art),
-        roughness: 0.97,
-        metalness: 0.035,
-      });
+      const rm = new T.MeshLambertMaterial({ map: surfaceTex(art) });
       this.savedMaterials.push(rm);
-      let floor = mesh(scene, new T.PlaneGeometry(ww, dd), rm, cx, 0.007, cz);
+      let floor = mesh(scene, new T.PlaneGeometry(ww, dd, 24, 24), rm, cx, 0.007, cz);
       floor.rotation.x = -Math.PI / 2;
       floor.castShadow = false;
+      const curbA = material(district.curb[0]), curbB = material(district.curb[1]), railMat = material(district.fence);
       // Rubber-and-concrete edging, safety rails, planters and warm industrial scenery.
       for (let side of [-1, 1]) {
         let x = side < 0 ? b.minX : b.maxX;
@@ -1165,7 +1165,7 @@ export class View3D {
             x,
             0.078,
             b.minZ + ((j + 0.5) * dd) / n,
-            (j + Math.max(0, side)) % 5 < 2 ? ochre : cream,
+            (j + Math.max(0, side)) % 2 ? curbB : curbA,
           );
         let z = side < 0 ? b.minZ : b.maxZ;
         for (let j = 0, n = Math.ceil(ww / 1.5); j < n; j++)
@@ -1177,7 +1177,7 @@ export class View3D {
             b.minX + ((j + 0.5) * ww) / n,
             0.078,
             z,
-            j % 5 < 2 ? ochre : cream,
+            j % 2 ? curbB : curbA,
           );
       }
       function rail(x1, z1, x2, z2) {
@@ -1193,133 +1193,24 @@ export class View3D {
             x1 + (x2 - x1) * t,
             0.32,
             z1 + (z2 - z1) * t,
-            steel,
+            railMat,
           );
         }
         for (let y of [0.35, 0.65])
-          beam(staticG, [x1, y, z1], [x2, y, z2], 0.073, steel, 5);
+          beam(staticG, [x1, y, z1], [x2, y, z2], 0.073, railMat, 5);
       }
       rail(b.minX - 0.65, b.minZ - 1.0, b.maxX + 0.4, b.minZ - 1.0);
       rail(b.minX - 0.65, b.minZ - 1, b.minX - 0.65, b.maxZ - 0.35);
-      function barrier(x, z, ang = 0) {
-        let g = new T.Group();
-        g.position.set(x, 0, z);
-        g.rotation.y = ang;
-        staticG.add(g);
-        box(g, 3.55, 0.23, 0.75, 0, 0.005, 0, cement);
-        box(g, 3.43, 0.51, 0.52, 0, 0.37, 0, cream);
-        for (let i = -2; i < 3; i++) {
-          let st = box(g, 0.22, 0.45, 0.024, i * 0.62, 0.38, 0.268, ochre);
-          st.rotation.z = -0.23;
-        }
-      }
-      for (let x = b.minX + 1.6; x < b.maxX + 0.8; x += 4.3)
-        barrier(x, b.maxZ + 2.1);
-      for (let z = b.minZ + 2.3; z < b.maxZ; z += 4.5)
-        barrier(b.maxX + 2.05, z, Math.PI / 2);
-      // A low warehouse and roll-up doors beyond the far edge.
-      let hz = b.minZ - 8.6,
-        hw = Math.max(ww + 14, 28),
-        hh = 4.55;
-      box(staticG, hw, hh, 8.0, cx, hh / 2 - 0.34, hz, cement);
-      box(staticG, hw + 0.5, 0.24, 8.38, cx, hh - 0.22, hz, charcoal);
-      for (let i = -1; i <= 1; i++) {
-        let x = cx + i * hw * 0.31;
-        box(staticG, hw * 0.27, 3.4, 0.14, x, 1.54, hz + 4.09, charcoal);
-        box(staticG, hw * 0.255, 3.13, 0.12, x, 1.5, hz + 4.18, blue);
-        for (let j = 0; j < 14; j++)
-          box(
-            staticG,
-            hw * 0.253,
-            0.034,
-            0.041,
-            x,
-            0.03 + j * 0.221,
-            hz + 4.25,
-            fence,
-          );
-        box(staticG, hw * 0.26, 0.103, 0.2, x, 3.45, hz + 4.18, ochre);
-        for (let s of [-1, 1]) {
-          cyl(
-            staticG,
-            0.095,
-            0.115,
-            0.86,
-            8,
-            x + s * hw * 0.145,
-            0.19,
-            hz + 4.83,
-            ochre,
-          );
-          cyl(
-            staticG,
-            0.1,
-            0.104,
-            0.16,
-            8,
-            x + s * hw * 0.145,
-            0.35,
-            hz + 4.83,
-            black,
-          );
-        }
-      }
-      for (let j = -hw / 2 + 0.9; j < hw / 2; j += 2.2)
-        box(staticG, 0.052, 0.065, 8.24, cx + j, hh - 0.07, hz, steel);
-      for (let j of [-1, 0, 1]) {
-        let x = cx + j * hw * 0.27;
-        box(staticG, 3.2, 0.21, 1.53, x, hh + 0.02, hz, cream);
-        box(staticG, 3.04, 0.08, 1.37, x, hh + 0.165, hz, blue);
-        for (let a of [-1, 1])
-          box(staticG, 0.052, 0.09, 1.37, x + a * 0.51, hh + 0.2, hz, fence);
-      }
-      let signMat = new T.MeshStandardMaterial({
-        map: signTexture(
-          "PARKSHIFT",
-          "DRIVING LAB  //  " + String(course.num || course.i + 1).padStart(2, "0"),
-        ),
-        roughness: 0.85,
+      const { hz } = buildSurroundings(scene, course, district, isNight);
+      buildWater(scene, course, district);
+      const signMat = new T.MeshBasicMaterial({
+        map: signTexture(district.name, "PARKSHIFT  //  " + String(course.num || course.i + 1).padStart(2, "0")),
       });
       this.savedMaterials.push(signMat);
-      mesh(scene, new T.PlaneGeometry(6.25, 1.5), signMat, cx, 4.9, hz + 4.25);
-      box(staticG, 6.45, 1.66, 0.14, cx, 4.9, hz + 4.17, charcoal);
-      function container(x, z, len, col) {
-        box(staticG, 2.35, 2.5, len, x, 1.02, z, col);
-        for (let i = 0; i < len; i += 0.34) {
-          box(staticG, 0.09, 2.35, 0.09, x + 1.19, 1.04, z - len / 2 + i, col);
-          box(staticG, 0.09, 2.35, 0.09, x - 1.19, 1.04, z - len / 2 + i, col);
-        }
-        box(staticG, 2.44, 0.11, len + 0.1, x, 2.31, z, steel);
-        for (let s of [-1, 1])
-          box(
-            staticG,
-            0.065,
-            2.25,
-            0.12,
-            x + s * 0.56,
-            1.04,
-            z + len / 2 + 0.032,
-            steel,
-          );
-      }
-      container(b.minX - 4.0, cz + 1.7, 6.7, blue);
-      container(b.minX - 6.7, cz - 2.0, 6.7, material("#92745c"));
-      const tiremat = material("#3a403c");
-      for (let j = 0; j < 4; j++) {
-        let x = b.maxX + 3.7,
-          z = b.minZ + 1.2 + j * 1.02;
-        for (let k = 0; k < 2 + (j % 2); k++) {
-          let t = mesh(
-            staticG,
-            new T.TorusGeometry(0.365, 0.14, 7, 13),
-            tiremat,
-            x,
-            k * 0.246 - 0.07,
-            z,
-          );
-          t.rotation.x = Math.PI / 2;
-        }
-      }
+      const signZ = hz + 3.4;
+      box(staticG, 6.45, 1.66, 0.14, cx, 4.5, signZ - 0.08, charcoal);
+      for (const sx of [-2.8, 2.8]) box(staticG, 0.16, 4.2, 0.16, cx + sx, 1.8, signZ - 0.12, charcoal);
+      mesh(scene, new T.PlaneGeometry(6.25, 1.5), signMat, cx, 4.5, signZ);
       const lampPoolMat = isNight
         ? new T.MeshBasicMaterial({
             color: "#ffd980",
@@ -1329,61 +1220,23 @@ export class View3D {
           })
         : null;
       if (lampPoolMat) this.savedMaterials.push(lampPoolMat);
-      function mast(x, z, h) {
-        box(staticG, 0.57, 0.29, 0.57, x, -0.06, z, cement);
-        cyl(staticG, 0.066, 0.105, h, 7, x, h / 2 - 0.11, z, steel);
-        beam(staticG, [x, h - 0.17, z], [x + 1.14, h + 0.08, z], 0.064, steel);
-        box(staticG, 0.71, 0.135, 0.38, x + 1.16, h + 0.04, z, charcoal);
-        box(staticG, 0.55, 0.039, 0.29, x + 1.16, h - 0.044, z, isNight ? material("#ffe7a3", 0, 0.3) : cream);
-        if (lampPoolMat) {
-          const pool = mesh(scene, new T.CircleGeometry(4.4, 20), lampPoolMat, x + 1.16, 0.035, z);
+      if (lampPoolMat)
+        for (const [x, z] of [[b.minX - 0.85, b.minZ + 2.2], [b.maxX + 0.45, b.minZ + 1.4], [b.minX - 1, b.maxZ - 0.2]]) {
+          const pool = mesh(scene, new T.CircleGeometry(4.4, 20), lampPoolMat, x, 0.035, z);
           pool.rotation.x = -Math.PI / 2;
           pool.castShadow = false;
         }
-      }
-      mast(b.minX - 1.8, b.minZ + 2.2, 6.2);
-      mast(b.maxX + 1.4, b.minZ + 1.4, 6.2);
-      mast(b.minX - 1.95, b.maxZ - 0.2, 6.2);
-      // Distant tree crowns soften the skyline, not the playable boundaries.
-      let rr = rng(670 + course.i);
-      for (let i = 0; i < 14; i++) {
-        let x = i < 8 ? b.minX - 11 - rr() * 8 : b.maxX + 8 + rr() * 6,
-          z = b.minZ - 3 + rr() * (dd + 7),
-          h = 2.7 + rr() * 1.5;
-        cyl(staticG, 1.36, 1.4, 0.2, 8, x, -0.205, z, cement);
-        cyl(staticG, 1.23, 1.26, 0.05, 8, x, -0.078, z, material("#657766"));
-        cyl(staticG, 0.16, 0.26, h, 6, x, h / 2 - 0.35, z, material("#716957"));
-        let g = mesh(
-          staticG,
-          new T.IcosahedronGeometry(1, 0),
-          material(i % 2 ? "#687d65" : "#79896f"),
-          x,
-          h,
-          z,
-        );
-        g.scale.set(1.7 + rr(), 1.8 + rr(), 1.65 + rr());
-      }
       mergeStatic(staticG);
     }
 
     // Static obstacles & elevated architecture & water/ramps
     const archG = new T.Group();
     scene.add(archG);
-    for (const ob of course.obstacles || []) {
-      const col = material(ob.color || "#5c6767", 0.15, 0.7);
-      const baseY = isSplineRace && course.terrainAt ? course.terrainAt(ob.x, ob.z).y : 0;
-      if (ob.round) {
-        cyl(archG, ob.w / 2, ob.w / 2 + 0.1, ob.h || 1.1, 18, ob.x, baseY + (ob.h || 1.1) / 2, ob.z, col);
-        cyl(archG, ob.w / 2 + 0.14, ob.w / 2 + 0.14, 0.18, 18, ob.x, baseY + 0.09, ob.z, ochre);
-      } else {
-        box(archG, ob.w, ob.h || 1.5, ob.l, ob.x, baseY + (ob.h || 1.5) / 2, ob.z, col);
-        box(archG, ob.w + 0.06, 0.14, ob.l + 0.06, ob.x, baseY + (ob.h || 1.5) - 0.1, ob.z, charcoal);
-      }
-    }
+    buildObstacles(scene, course, district, (ob) => (isSplineRace && course.terrainAt ? course.terrainAt(ob.x, ob.z).y : 0));
     if (course.water) {
       const wt = course.water;
       const waterMat = new T.MeshStandardMaterial({
-        color: "#2a718c",
+        color: "#3f9fbe",
         roughness: 0.25,
         metalness: 0.15,
       });
@@ -1432,6 +1285,7 @@ export class View3D {
       rg.rotation.x = ang;
       box(rg, rp.w, 0.18, len, 0, 0, 0, charcoal);
       box(rg, rp.w - 0.3, 0.04, len - 0.1, 0, 0.09, 0, ochre);
+      for (let z = -len / 2 + 0.6; z < len / 2 - 0.3; z += 0.85) box(rg, rp.w - 0.5, 0.012, 0.07, 0, 0.115, z, material("#c97f35"));
       for (const s of [-1, 1]) {
         box(rg, 0.14, 0.28, len, s * (rp.w / 2 - 0.08), 0.14, 0, material("#e67e22"));
       }
@@ -1489,6 +1343,8 @@ export class View3D {
     mergeStatic(archG);
 
     // Static Dr. Parking neighbor cars
+    const parkedG = new T.Group();
+    scene.add(parkedG);
     for (const pc of course.parkedCars || []) {
       const spec =
         CARS.find((c) => c.model === pc.model) || {
@@ -1499,9 +1355,16 @@ export class View3D {
       const mdl = carModel({ ...spec, color: pc.color || spec.color, lights: 0 });
       mdl.vehicle.position.set(pc.x, 0.02, pc.z);
       mdl.vehicle.rotation.y = pc.h ?? 0;
-      scene.add(mdl.vehicle);
-      if (mdl.lights?.materials) this.savedMaterials.push(...mdl.lights.materials);
+      parkedG.add(mdl.vehicle);
+      // Parked cars never blink: give their lamps one shared material so they batch.
+      const lamps = new Set(mdl.lights.materials);
+      mdl.vehicle.traverse((o) => {
+        if (lamps.has(o.material)) o.material = material("#c9801f");
+      });
+      lamps.forEach((m) => m.dispose());
     }
+    mergeStatic(parkedG);
+    for (const o of parkedG.children) if (o.material?.side === T.BackSide) o.castShadow = false;
 
     // Elevated / dynamic goal overlay frame (only in parking / test track modes)
     const g = course.goal;
@@ -1777,7 +1640,9 @@ export class View3D {
     });
 
     this.dynBarrels = (course.barrels || []).map((br) => {
-      const meshB = cyl(scene, 0.44, 0.44, 1.05, 14, br.x, 0.54, br.z, material("#48a2c7", 0.45, 0.35));
+      const meshB = barrelProp();
+      meshB.position.set(br.x, 0.54, br.z);
+      scene.add(meshB);
       return { id: br.id, mesh: meshB };
     });
 
@@ -1859,27 +1724,7 @@ export class View3D {
       }
     }
 
-    this.coneParts = [];
-    let n = course.cones.length,
-      orange = material("#f58035", 0.06, 0.52),
-      cw = material("#f3edd6", 0.1, 0.41),
-      base = material("#514b3e");
-    const parts = [
-      [new T.BoxGeometry(0.57, 0.073, 0.57), base, 0.046],
-      [new T.BoxGeometry(0.5, 0.075, 0.5), orange, 0.099],
-      [new T.CylinderGeometry(0.035, 0.232, 0.72, 12), orange, 0.47],
-      [new T.CylinderGeometry(0.103, 0.132, 0.11, 12), cw, 0.534],
-      [new T.CylinderGeometry(0.167, 0.193, 0.099, 12), cw, 0.322],
-    ];
-    for (let [geo, mat, y] of parts) {
-      let inst = new T.InstancedMesh(geo, mat, Math.max(1, n));
-      inst.castShadow = true;
-      inst.receiveShadow = true;
-      inst.frustumCulled = false;
-      inst.count = n;
-      scene.add(inst);
-      this.coneParts.push({ inst, y });
-    }
+    this.coneParts = [{ inst: coneInstances(scene, course.cones.length), y: 0 }];
     this.coneDummy = new T.Object3D();
     this.updateCones(null);
     this.car = carModel(car);
@@ -2114,6 +1959,12 @@ export class View3D {
     if (!this.fx) this.fx = new Effects(this.scene, this.course, this.quality);
     const mode = typeof camMode === "number" ? camMode : camMode ? 1 : 0;
     const modeChanged = mode !== this.lastCamMode;
+    setInkVisible(mode !== 3);
+    if (this.scene.fog && this.fogRange) {
+      const push = mode === 0 || mode === 1 ? 36 : 0;
+      this.scene.fog.near = this.fogRange[0] + push;
+      this.scene.fog.far = this.fogRange[1] + push;
+    }
     const hasAnimatedWorld = Boolean(
       this.dynTraffic.length ||
         this.dynSweepers.length ||
@@ -2210,6 +2061,10 @@ export class View3D {
     const reversing = drive.v < -0.15;
     if (p.lights) {
       const L = p.lights;
+      if (L.barMats?.length) {
+        const phase = Math.floor(this.clock * 7.2) % 4;
+        L.barMats.forEach((m, i) => (m.emissiveIntensity = phase === i * 2 ? 1.6 : 0.2));
+      }
       L.brakeMat.emissiveIntensity = drive.braking ? (L.level === 0 ? 1.3 : 2.8) : L.level === 0 ? 0.12 : 0.46;
       L.revMat.emissiveIntensity = reversing ? 2.6 : 0.0;
       if (L.turnLMat) L.turnLMat.emissiveIntensity = (drive.turnSignal > 0 || drive.hazard) && blinkOn ? 2.9 : 0;
@@ -3268,8 +3123,8 @@ export class GaragePreview {
     holder.append(this.el);
     this.r.setPixelRatio(isSoftwareGl ? 1 : Math.min(devicePixelRatio, 1.75));
     this.r.outputColorSpace = T.SRGBColorSpace;
-    this.r.toneMapping = T.ACESFilmicToneMapping;
-    this.r.toneMappingExposure = 1.12;
+    this.r.toneMapping = TONE_MAPPING;
+    this.r.toneMappingExposure = EXPOSURE;
     this.r.shadowMap.enabled = !isSoftwareGl;
     this.r.shadowMap.type = T.PCFSoftShadowMap;
 
@@ -3279,8 +3134,8 @@ export class GaragePreview {
     this.scene.environment = this.envRT.texture;
     pmrem.dispose();
 
-    this.scene.add(new T.HemisphereLight("#d8ecff", "#1c2224", 1.25));
-    const key = new T.DirectionalLight("#fff2da", 2.8);
+    this.scene.add(new T.HemisphereLight("#f4f1ff", "#80607c", 1.5));
+    const key = new T.DirectionalLight("#fff0d2", 1.9);
     key.position.set(5.5, 8.5, 6);
     key.castShadow = !isSoftwareGl;
     if (key.castShadow) {
@@ -3295,7 +3150,7 @@ export class GaragePreview {
       });
       key.shadow.bias = -0.0004;
     }
-    const rim = new T.DirectionalLight("#a8e85c", 1.15);
+    const rim = new T.DirectionalLight("#ff9ac4", 0.8);
     rim.position.set(-6, 4.5, -5.5);
     this.scene.add(key, rim);
 
@@ -3303,16 +3158,15 @@ export class GaragePreview {
     this.plinth = new T.Group();
     const baseGeo = new T.CylinderGeometry(3.45, 3.65, 0.18, 48);
     const baseMat = new T.MeshStandardMaterial({
-      color: "#1b2022",
-      metalness: 0.35,
-      roughness: 0.55,
+      color: "#584670",
+      roughness: 0.9,
     });
     const baseMesh = new T.Mesh(baseGeo, baseMat);
     baseMesh.position.y = -0.09;
     baseMesh.receiveShadow = true;
     const ringGeo = new T.RingGeometry(3.3, 3.4, 64);
     const ringMat = new T.MeshBasicMaterial({
-      color: "#d3fa53",
+      color: "#ffd25e",
       side: T.DoubleSide,
       transparent: true,
       opacity: 0.55,
@@ -3369,7 +3223,7 @@ export class GaragePreview {
       const L = this.model.lights;
       if (lv >= 1 && L) {
         const spotCol = lv >= 3 ? "#eff9ff" : lv >= 2 ? "#f8fbff" : "#ffe7aa";
-        const spotI = lv >= 3 ? 18 : lv >= 2 ? 13 : 8.5;
+        const spotI = lv >= 3 ? 8 : lv >= 2 ? 6 : 4;
         for (const s of [-1, 1]) {
           const spot = new T.SpotLight(spotCol, spotI, 12, lv >= 3 ? 0.56 : 0.45, 0.65, 1.3);
           spot.castShadow = false;
@@ -3415,6 +3269,7 @@ export class GaragePreview {
 
   renderOnce() {
     if (this.disposed) return;
+    setInkVisible(true);
     this.pivot.rotation.y = this.angle;
     this.plinth.rotation.y = this.angle;
     const dist = this.camDist || 7.2;
