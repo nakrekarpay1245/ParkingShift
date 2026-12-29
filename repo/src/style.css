@@ -94,9 +94,6 @@ kbd { display: inline-grid; place-items: center; min-width: 28px; height: 28px; 
 .mode small { display: flex; align-items: center; gap: 4px; font-size: 13px; }
 .m-race { background: #ffd9a8; }
 .m-drag { background: #e7d3f2; }
-.m-stunt { background: #cdeed8; }
-.m-city { background: #c9e8fa; }
-.m-taxi { background: #ffe69a; }
 .mode-extra { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
 .setup { display: flex; flex-direction: column; align-items: center; gap: 18px; justify-content: safe center; }
 .setup > * { flex: none; }
@@ -516,3 +513,34 @@ noscript { position: fixed; inset: 0; z-index: 60; display: grid; place-items: c
   .s-result .end-row .play { width: 68px; height: 68px; }
   .s-result .key-line, .s-result .note { display: none; }
 }
+
+/* Drag: one big rev bar with the green band, gear number on the left. */
+.tach { position: absolute; left: 50%; bottom: 230px; transform: translateX(-50%); width: min(420px, 86vw); display: grid; grid-template-columns: 56px 1fr; gap: 4px 8px; align-items: center; z-index: 3; pointer-events: none; }
+.is-keys .tach { bottom: 110px; }
+.tach b { grid-row: span 2; font-size: 34px; font-weight: 800; text-align: center; background: var(--cream); color: var(--ink); border: 3px solid var(--ink); border-radius: 16px; line-height: 52px; }
+.tach .dial { position: relative; height: 26px; background: var(--paper); border: 3px solid var(--ink); border-radius: 14px; overflow: hidden; }
+.tach .dial i { position: absolute; top: 0; bottom: 0; }
+#tach-good { background: #f7bd2c; }
+#tach-zone { background: #2d9e6b; }
+#tach-needle { width: 6px; margin-left: -3px; background: #2a1d35; }
+.tach.go .dial { box-shadow: 0 0 0 4px #2d9e6b; }
+.tach span { justify-self: center; min-height: 22px; font-weight: 800; color: #fffaf0; text-shadow: 0 2px 0 #2a1d35, 0 0 6px #2a1d35; }
+.pads.drag [data-touch="down"] { display: none; }
+.pads.drag .pedal.shift { width: 96px; height: 96px; background: var(--mustard); }
+.pads[hidden] { display: none; }
+.setup .tracks .card.track small { display: block; white-space: normal; text-align: center; line-height: 1.3; }
+.setup .tracks.drag { flex-wrap: wrap; justify-content: center; overflow: visible; }
+.setup .tracks.drag .card.track { flex: 0 0 150px; min-width: 0; }
+.rival-dot { display: grid; place-items: center; height: 64px; border: 3px solid var(--ink); border-radius: 14px; }
+.card.track.locked { opacity: 0.6; }
+.setup .tip { max-width: 36rem; text-align: center; margin-inline: auto; }
+.card.track .stars { display: inline-flex; flex-wrap: nowrap; }
+@media (max-height: 500px) {
+  .tach, .is-keys .tach { bottom: 12px; width: min(380px, 48vw); }
+  .facts > * { flex: none; min-height: max-content; }
+  .sheet .facts { flex: none; min-height: max-content; }
+  .sheet .note { display: none; }
+  .setup .card.track .rival-dot { height: 40px; }
+}
+.card.track .stars svg, .card.track small svg { width: 16px; height: 16px; flex: none; }
+.facts { flex-wrap: wrap; }

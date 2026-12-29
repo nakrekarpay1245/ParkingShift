@@ -18,9 +18,8 @@ const BY_MECH = {
 };
 
 export function districtFor(course) {
-  let key = BY_MECH[course.mech] || "mahalle";
-  if (course.mode === "drag" || course.mode === "stunt") key = "lunapark";
-  if (course.mode === "city" || course.mode === "taxi") key = "mahalle";
+  let key = course.district || BY_MECH[course.mech] || "mahalle";
+  if (course.mode === "drag") key = course.district || "lunapark";
   if (course.mode === "race") key = "sahil";
   if (course.ice) key = "kar";
   return { key, ...DISTRICTS[key] };

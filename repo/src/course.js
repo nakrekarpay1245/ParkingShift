@@ -1,7 +1,8 @@
 // Coordinates are metres; heading zero points along +z. A positive turn bends right.
 import { CARS } from "./cars.js";
 export { CARS };
-import { buildExtraCourses } from "./levels.js";
+import { LEVELS } from "./levels.js";
+import { ROUTES } from "./routes.js";
 import {
   ACHIEVEMENTS,
   RIM_STYLES,
@@ -11,187 +12,54 @@ import {
   todayStamp,
 } from "./tuning.js";
 import { validateCustomBlueprint } from "./editor.js";
-// Straight sections [length]; arcs [degrees to the right, radius].
-const specs = [
-  ["İlk temas", 1, 3.65, [[15]], "Düz ilerle. Yeşil alanda fren yapıp dur."],
-  [
-    "Sağ köşe",
-    1,
-    3.65,
-    [[6], [90, 7], [8]],
-    "İlk virajını düşük hızla al, çıkışta hedefe hizalan.",
-  ],
-  [
-    "Sol kavis",
-    1,
-    3.45,
-    [[5], [-110, 7], [8]],
-    "Sola geniş bir yay çiz. Arka tekerlerin dubalardan uzak kalsın.",
-  ],
-  [
-    "Çift dönüş",
-    2,
-    3.35,
-    [[5], [66, 6.8], [3], [-66, 6.8], [6]],
-    "İki viraj arasında direksiyonu düzelt.",
-  ],
-  [
-    "U dönüşü",
-    2,
-    3.4,
-    [[8], [-180, 6.4], [9]],
-    "Yarım tur dönerek başlangıca paralel park et.",
-  ],
-  [
-    "Şikan",
-    2,
-    3.15,
-    [[4], [48, 6.1], [-96, 6.1], [48, 6.1], [6]],
-    "Kısa sağ-sol dönüşlerde gazı ölçülü kullan.",
-  ],
-  [
-    "Geri yanaşma",
-    2,
-    3.45,
-    [[5], [35, 8], [7]],
-    "S ile geri sür. Bu parkurda hedefe geri viteste gir.",
-  ],
-  [
-    "Dar geçit",
-    3,
-    2.85,
-    [[6], [-90, 5.8], [5], [90, 5.8], [7]],
-    "Burada payın az. Viraja girmeden yavaşla.",
-  ],
-  [
-    "Firkete",
-    3,
-    3.05,
-    [[5], [155, 6.0], [4], [-77, 6.2], [7]],
-    "Keskin virajın dışından gir, içeriden çık.",
-  ],
-  [
-    "Ustalık sınavı",
-    3,
-    2.95,
-    [[4], [78, 6.1], [3], [-140, 6.6], [5], [90, 5.9], [7]],
-    "Üç virajı birleştir. Son park yerinde ustalığını göster.",
-  ],
-];
 export const difficulty = ["", "Başlangıç", "Orta", "İleri"];
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-export function makeCourse(i) {
-  const [name, diff, half, segments, hint] = specs[i];
-  let x = 0,
-    z = 0,
-    h = Math.PI,
-    d = 0;
-  const path = [{ x, z, h, d }];
-  for (const seg of segments) {
-    const arc = seg.length === 2,
-      angle = arc ? (-seg[0] * Math.PI) / 180 : 0,
-      len = arc ? Math.abs(angle) * seg[1] : seg[0];
-    const steps = Math.ceil(len / 0.27),
-      ds = len / steps,
-      dh = angle / steps;
-    for (let j = 0; j < steps; j++) {
-      x += Math.sin(h + dh / 2) * ds;
-      z += Math.cos(h + dh / 2) * ds;
-      h += dh;
-      d += ds;
-      path.push({ x, z, h, d });
-    }
-  }
-  const goal = {
-    x,
-    z,
-    h,
-    width: i === 0 ? 3.95 : i < 5 ? 3.7 : 3.55,
-    length: i < 3 ? 7.15 : 6.8,
-    y: 0,
-  };
-  const at = (s) => {
-    if (s <= 0) return { x: 0, z: -s, h: Math.PI, d: s };
-    if (s >= d)
-      return {
-        x: x + Math.sin(h) * (s - d),
-        z: z + Math.cos(h) * (s - d),
-        h,
-        d: s,
-      };
-    let lo = 0,
-      hi = path.length - 1;
-    while (hi - lo > 1) {
-      let m = (hi + lo) >> 1;
-      if (path[m].d < s) lo = m;
-      else hi = m;
-    }
-    let a = path[lo],
-      b = path[hi],
-      t = (s - a.d) / (b.d - a.d);
-    return {
-      x: a.x + (b.x - a.x) * t,
-      z: a.z + (b.z - a.z) * t,
-      h: a.h + (b.h - a.h) * t,
-      d: s,
-    };
-  };
-  const cones = [];
-  let n = Math.ceil((d + 6.5) / 2.4);
-  for (let j = 0; j <= n; j++) {
-    let p = at(-3.15 + ((d + 6.5) * j) / n);
-    for (const side of [-1, 1]) {
-      let cx = p.x + Math.cos(p.h) * half * side,
-        cz = p.z - Math.sin(p.h) * half * side;
-      if (cones.every((c) => Math.hypot(cx - c.x, cz - c.z) > 0.96))
-        cones.push({ x: cx, z: cz, id: cones.length, r: 0.27 });
-    }
-  }
-  let xs = cones.map((c) => c.x),
-    zs = cones.map((c) => c.z);
-  const box = {
-    minX: Math.min(...xs) - 4.3,
-    maxX: Math.max(...xs) + 4.3,
-    minZ: Math.min(...zs) - 4.1,
-    maxZ: Math.max(...zs) + 4.1,
-  };
+const DEG = Math.PI / 180;
+export function buildLevel(def, i) {
+  const [minX, maxX, minZ, maxZ] = def.box;
+  const [gx, gz, gdeg, gw = 4, gl = 7.2] = def.goal;
+  const goal = { x: gx, z: gz, h: gdeg * DEG, width: gw, length: gl, y: def.goalY || 0, oneWay: Boolean(def.oneWay) };
+  const distance = Math.max(1, Math.hypot(gx, gz));
+  const path = [{ x: 0, z: 0, h: Math.PI, d: 0 }, { x: gx, z: gz, h: goal.h, d: distance }];
+  const route = ROUTES[def.id] || null;
+  const at = (s) => ({ x: (gx * s) / distance, z: (gz * s) / distance, h: Math.PI, d: s });
   return {
+    ...def,
     i,
-    name,
-    diff,
-    mech: "classic",
-    half,
-    path,
-    segments,
-    hint,
+    num: i + 1,
+    mech: def.buttons ? "gate" : def.trailer ? "trailer" : "classic",
+    district: def.district || "mahalle",
+    plaza: true,
+    campaign: true,
+    half: (maxX - minX) * 0.44,
+    box: { minX, maxX, minZ, maxZ },
     goal,
-    cones,
-    box,
+    path,
     at,
-    distance: d,
-    reverse: i === 6,
+    distance,
+    segments: [[Math.round(distance)]],
+    startX: 0,
+    startZ: 0,
+    startH: Math.PI,
+    reverse: Boolean(def.reverse),
+    obstacles: def.obstacles || [],
+    cones: (def.cones || []).map((c, id) => ({ ...c, id, r: 0.27 })),
+    parkedCars: def.parked || [],
+    oilPatches: def.oil || [],
+    ramps: def.ramps || [],
+    decks: def.decks || [],
+    bumps: def.bumps || [],
+    par: route?.par ?? 60,
+    route,
   };
 }
-export const courses = [
-  ...specs.map((_, i) => makeCourse(i)),
-  ...buildExtraCourses(specs.length),
-];
-
-// Career play order. Indices stay the permanent course identity (saves and ghosts
-// are keyed by them); only the order of play and the shown number follow this list.
-// The three hard classic corridors and the early trailer finals move to the start of
-// the hard block so new players meet one mechanic at a time before them.
-const span = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
-export const ORDER = [
-  ...span(0, 6),
-  ...span(10, 63),
-  ...span(68, 93),
-  ...span(7, 9),
-  ...span(64, 67),
-  ...span(94, courses.length - 1),
-];
-ORDER.forEach((i, pos) => (courses[i].num = pos + 1));
-export const nextCourse = (i) => ORDER[Math.min(ORDER.length - 1, ORDER.indexOf(i) + 1)];
+export const courses = LEVELS.map(buildLevel);
+export const ORDER = courses.map((c) => c.i);
+export const nextCourse = (i) => Math.min(courses.length - 1, i + 1);
+export const unlocked = (s) => {
+  const n = s.records.findIndex((r) => !(r.stars > 0));
+  return n < 0 ? courses.length - 1 : n;
+};
 export const isUnlocked = (s, i) =>
   Boolean(s.freeplay || s.records[i]?.stars > 0 || i === unlocked(s));
 export function formatTime(sec) {
@@ -202,7 +70,7 @@ export function formatTime(sec) {
 }
 export function newSave() {
   return {
-    version: 1,
+    version: 2,
     coins: 0,
     owned: ["volt"],
     car: "volt",
@@ -219,12 +87,8 @@ export function newSave() {
     quests: generateDailyQuests(),
     ghosts: {},
     customCourses: [],
-    hubStats: {
-      raceWins: 0,
-      dragBest: null,
-      stuntBest: 0,
-      deliveries: 0,
-    },
+    race: {},
+    drag: {},
     settings: {
       sfx: true,
       music: false,
@@ -248,7 +112,9 @@ export function pruneGhosts(ghosts, max = 30) {
 }
 export function validateSave(raw) {
   let s = newSave();
-  if (!raw || raw.version !== 1) return s;
+  if (!raw || (raw.version !== 1 && raw.version !== 2)) return s;
+  // Version 1 belongs to the old campaign: keep what the player owns, drop progress and ghosts.
+  if (raw.version === 1) raw = { ...raw, records: null, ghosts: null, selected: 0, race: null, drag: null };
   const integer = (v, max = 1e9) =>
     Number.isFinite(v) ? clamp(Math.floor(v), 0, max) : 0;
   s.coins = integer(raw.coins);
@@ -274,6 +140,10 @@ export function validateSave(raw) {
   }
   s.selected = clamp(integer(raw.selected), 0, courses.length - 1);
   if (!isUnlocked(s, s.selected)) s.selected = unlocked(s);
+  for (const key of ["race", "drag"])
+    for (const [id, r] of Object.entries(raw[key] && typeof raw[key] === "object" ? raw[key] : {}).slice(0, 20))
+      if (r && typeof r === "object")
+        s[key][String(id)] = { stars: integer(r.stars, 3), time: Number.isFinite(r.time) && r.time > 0 ? r.time : null };
   s.attempts = integer(raw.attempts);
   s.parks = integer(raw.parks);
 
@@ -353,15 +223,6 @@ export function validateSave(raw) {
     }
   }
 
-  if (raw.hubStats && typeof raw.hubStats === "object") {
-    s.hubStats.raceWins = integer(raw.hubStats.raceWins);
-    s.hubStats.dragBest =
-      Number.isFinite(raw.hubStats.dragBest) && raw.hubStats.dragBest > 0
-        ? +raw.hubStats.dragBest.toFixed(2)
-        : null;
-    s.hubStats.stuntBest = integer(raw.hubStats.stuntBest);
-    s.hubStats.deliveries = integer(raw.hubStats.deliveries);
-  }
 
   if (raw.settings) {
     for (let k of ["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality"])
@@ -377,10 +238,6 @@ export function validateSave(raw) {
   return s;
 }
 // Index of the career frontier: the first course in play order without stars.
-export function unlocked(s) {
-  if (s.freeplay) return courses.length - 1;
-  const first = ORDER.find((i) => !s.records[i]?.stars);
-  return first === undefined ? courses.length - 1 : first;
-}
-export const starCount = (s) => s.records.reduce((a, r) => a + r.stars, 0);
+const sum = (list) => list.reduce((a, r) => a + r.stars, 0);
+export const starCount = (s) => sum(s.records) + sum(Object.values(s.race || {})) + sum(Object.values(s.drag || {}));
 export const completion = (s) => s.records.filter((r) => r.stars > 0).length;

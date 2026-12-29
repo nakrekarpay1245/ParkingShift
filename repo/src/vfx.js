@@ -49,7 +49,7 @@ export class Effects {
 
     this.marker = null;
     const g = course.goal;
-    if (g && (course.mode || "park") === "park" && !course.isTestTrack) {
+    if (g && (course.mode || "park") === "park") {
       const marker = new T.Group();
       const mat = new T.MeshBasicMaterial({
         color: "#d5fc54",

@@ -9,17 +9,11 @@ import {
   ORDER,
   pruneGhosts,
 } from "./course.js";
-import { PAINT_SWATCHES, RIM_STYLES, UPGRADE_DEFS, ACHIEVEMENTS, makeTestTrack } from "./tuning.js";
+import { PAINT_SWATCHES, RIM_STYLES, UPGRADE_DEFS, ACHIEVEMENTS } from "./tuning.js";
 import { TrackEditor, defaultEditorBlueprint, validateCustomBlueprint, buildCustomCourse } from "./editor.js";
-import {
-  SIM_MODES,
-  RACE_TRACKS,
-  makeRaceCourse,
-  makeDragCourse,
-  makeStuntCourse,
-  makeCityCourse,
-  makeDeliveryCourse,
-} from "./modes.js";
+import { SIM_MODES, RACE_TRACKS, DRAG_RACES, makeRaceCourse, makeDragCourse, raceLock, dragLock } from "./modes.js";
+import { fitsPark } from "./levels.js";
+import { autoRun } from "./autodrive.js";
 import { Drive } from "./drive.js";
 import { createView, View2D, roadArt, createGaragePreview } from "./scenery.js";
 import { Sound } from "./sound.js";
@@ -37,6 +31,7 @@ import {
   WEATHER,
   WEATHER_ORDER,
   CAMS,
+  forgetSeen,
 } from "./state.js";
 import * as screens from "./screens.js";
 import * as popups from "./popups.js";
@@ -139,8 +134,8 @@ function onDrive(type, event) {
     toast("Tertemiz!", "wash");
     return;
   }
-  if (type === "deliveryUpdate") {
-    toast(event.phase === "dropoff" ? event.job.dropoff.label : event.job.pickup.label, "pin");
+  if (type === "drag") {
+    navigator.vibrate?.(event.kind === "perfect" ? 25 : 10);
     return;
   }
   if (type === "hit") {
@@ -156,7 +151,7 @@ function onDrive(type, event) {
   if (type !== "finish" || S.result) return;
   const c = S.drive.course;
   const mode = c.mode || "park";
-  const isCareer = mode === "park" && !c.isTestTrack && !c.isCustom && c.i >= 0 && c.i < courses.length;
+  const isCareer = mode === "park" && !c.isCustom && c.i >= 0 && c.i < courses.length;
   const record = isCareer ? S.save.records[c.i] : null;
   const isBest = Boolean(isCareer && event.win && (!record.time || S.drive.time < record.time));
   const unlockedNow = [];
@@ -165,13 +160,29 @@ function onDrive(type, event) {
   let precision = null,
     bonus = 0,
     replay = false;
-  if (event.win && mode === "park" && !c.isTestTrack) {
+  if (event.win && mode === "park") {
     precision = precisionScore(S.drive);
     bonus = precisionBonus(precision);
     let base = event.reward;
     if (isCareer) ({ reward: base, replay } = careerReward(base, record, event.stars, isBest));
     if (replay) bonus = Math.round(bonus * 0.4);
     event = { ...event, reward: base + bonus };
+  }
+  // Race and drag keep their own best stars and time; replays without improvement pay less.
+  let next = null;
+  if (mode !== "park") {
+    const key = mode === "race" ? c.trackId : c.dragId;
+    const old = S.save[mode][key] || { stars: 0, time: null };
+    const time = mode === "race" ? event.time : event.dragTime;
+    if (event.win) {
+      const faster = !old.time || time < old.time;
+      ({ reward: event.reward, replay } = careerReward(event.reward, old, event.stars, faster));
+      S.save[mode][key] = { stars: Math.max(old.stars, event.stars), time: faster ? time : old.time };
+      const list = mode === "race" ? RACE_TRACKS : DRAG_RACES;
+      const i = list.findIndex((t) => t.id === key) + 1;
+      if (i < list.length && !(mode === "race" ? raceLock : dragLock)(S.save, i)) next = list[i].id;
+    }
+    event = { ...event, next, par: mode === "race" ? c.par : c.drag.race.par };
   }
   const prevBest = record?.time || null;
   S.result = {
@@ -183,8 +194,7 @@ function onDrive(type, event) {
     mode,
     isBest,
     isCustom: Boolean(c.isCustom),
-    isTestTrack: Boolean(c.isTestTrack),
-    time: S.drive.time,
+    time: mode === "park" ? S.drive.time : event.time,
     health: S.drive.health,
     i: c.i,
     courseName: c.name,
@@ -201,22 +211,6 @@ function onDrive(type, event) {
     animateFinish();
   }
   S.save.coins += event.reward;
-
-  if (!S.save.hubStats) {
-    S.save.hubStats = { raceWins: 0, dragBest: null, stuntBest: 0, deliveries: 0 };
-  }
-  if (mode === "race" && event.win && (event.rank || 1) === 1) {
-    S.save.hubStats.raceWins = (S.save.hubStats.raceWins || 0) + 1;
-  } else if (mode === "drag" && event.win && typeof event.dragTime === "number") {
-    S.save.hubStats.dragBest =
-      S.save.hubStats.dragBest === null
-        ? event.dragTime
-        : Math.min(S.save.hubStats.dragBest, event.dragTime);
-  } else if (mode === "stunt" && typeof event.score === "number") {
-    S.save.hubStats.stuntBest = Math.max(S.save.hubStats.stuntBest || 0, Math.round(event.score));
-  } else if (mode === "taxi" && event.win) {
-    S.save.hubStats.deliveries = (S.save.hubStats.deliveries || 0) + (event.deliveries || 3);
-  }
 
   if (event.win) {
     if (isCareer) {
@@ -245,21 +239,27 @@ function onDrive(type, event) {
     };
     if (isCareer) tryAch("first_park");
     if (isCareer && event.stars === 3) tryAch("perfect_3");
+    if (S.save.records.slice(0, 8).every((r) => r.stars > 0)) tryAch("chapter");
+    if (S.save.records.every((r) => r.stars > 0)) tryAch("park_all");
+    if (mode === "race" && event.rank === 1) tryAch("race_win");
+    if (RACE_TRACKS.every((t) => S.save.race[t.id]?.stars >= 2)) tryAch("champion");
+    if (mode === "drag" && event.launch === "perfect") tryAch("launch");
+    if (mode === "drag" && c.dragId === "baron") tryAch("baron");
     if (S.drive.driftDistance >= 25) tryAch("drift_king");
-    if (S.drive.minSensorDist <= 0.35 && S.drive.health === 5) tryAch("surgeon");
-    if (S.drive.cargo && S.drive.cargo.kept === S.drive.cargo.count) tryAch("melon_hero");
+    if (mode === "park" && S.drive.minSensorDist <= 0.35 && S.drive.health === 5) tryAch("surgeon");
     if (c.weather === "night" || c.weather === "night_rain") tryAch("night_owl");
     if (c.weather === "rain" || c.weather === "night_rain") tryAch("rain_master");
     if (c.trailer) tryAch("trailer_cap");
-    if (S.drive.repaired) tryAch("mechanic");
     unlockedNow.push(...checkProgressAchievements());
 
     for (const q of S.save.quests.items) {
       if (q.claimed) continue;
       if (q.key === "parks" && mode === "park") q.progress = Math.min(q.target, q.progress + 1);
+      else if (q.key === "drag" && mode === "drag") q.progress = Math.min(q.target, q.progress + 1);
+      else if (q.key === "podium" && mode === "race") q.progress = Math.min(q.target, q.progress + 1);
       else if (q.key === "drift")
         q.progress = Math.min(q.target, q.progress + Math.round(S.drive.driftDistance));
-      else if (q.key === "clean" && S.drive.health === 5)
+      else if (q.key === "clean" && event.clean)
         q.progress = Math.min(q.target, q.progress + 1);
       else if (q.key === "weather" && c.weather && c.weather !== "clear")
         q.progress = Math.min(q.target, q.progress + 1);
@@ -383,6 +383,10 @@ function go(to) {
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   } else closeDialog(false);
   S.screen = to;
+  if (to === "levels" && S.levelCategory !== "custom") {
+    const d = selectedCourse().district;
+    S.levelCategory = ["mahalle", "liman", "sanayi"].includes(d) ? d : "panayir";
+  }
   if (to === "garage") S.garageIndex = CARS.indexOf(activeCar());
   drawPage();
 }
@@ -414,6 +418,7 @@ function mountHud(c) {
   }
   syncCamButtons(getCamMode());
 }
+let wantDemo = false;
 function startCourseObj(c) {
   if (preview && !preview.disposed) {
     preview.dispose();
@@ -422,7 +427,7 @@ function startCourseObj(c) {
   leaveGame();
   sound.unlock();
   S.screen = "game";
-  if (!c.isTestTrack && !c.isCustom) {
+  if (!c.isCustom) {
     if ((c.mode || "park") === "park") {
       S.desiredLevel = c.i;
       S.save.selected = c.i;
@@ -430,15 +435,20 @@ function startCourseObj(c) {
     S.save.attempts++;
     persist();
   }
-  const car = tunedCar();
+  let car = tunedCar();
+  if ((c.mode || "park") === "park" && c.campaign && !fitsPark(car)) {
+    car = tunedCar(CARS[0]);
+    toast(`Bu araç parkurlara sığmıyor: ${car.name} ile`, "car");
+  }
   mountHud(c);
   const art = roadArt(c);
-  const ghostData =
-    S.save.settings.ghost && !c.isTestTrack && !c.isCustom && S.save.ghosts[c.i]?.samples
-      ? S.save.ghosts[c.i].samples
-      : null;
+  // Lesson courses open with a looping demonstration; afterwards the ghost is the player's best run.
+  const park = (c.mode || "park") === "park" && !c.isCustom;
+  const demo = Boolean(c.route && (wantDemo || (c.demo && !S.save.records[c.i]?.stars)));
+  wantDemo = false;
+  const ghostData = demo ? autoRun(c, CARS[0], c.route).samples : park && S.save.settings.ghost ? S.save.ghosts[c.i]?.samples || null : null;
   try {
-    S.view.load(c, car, art, { ghost: ghostData });
+    S.view.load(c, car, art, { ghost: ghostData, demo });
   } catch (e) {
     console.warn("Parkur 2B görünümde açılıyor.", e);
     $("#viewport").replaceChildren();
@@ -466,10 +476,7 @@ function startLevel(i = selectedCourse().i) {
   if (i < 0 || i >= courses.length || !isUnlocked(S.save, i)) return;
   startCourseObj(courses[i]);
 }
-function startTestTrack(weather = S.testWeather) {
-  S.testWeather = weather;
-  startCourseObj(makeTestTrack(weather));
-}
+
 function openHubMode(id) {
   if (id === "park") return go("levels");
   if (!SIM_MODES.some((m) => m.id === id)) return;
@@ -477,14 +484,13 @@ function openHubMode(id) {
   go("mode");
 }
 function launchHubMode(modeId = S.hubMode) {
-  const car = tunedCar(),
-    w = S.hub.weather || "clear";
-  if (modeId === "park") startLevel();
-  else if (modeId === "race") startCourseObj(makeRaceCourse(w, S.hub.raceLaps || 3, S.hub.raceTrackId || RACE_TRACKS[0].id, car));
-  else if (modeId === "drag") startCourseObj(makeDragCourse(w, car.top));
-  else if (modeId === "stunt") startCourseObj(makeStuntCourse(w));
-  else if (modeId === "city") startCourseObj(makeCityCourse(w));
-  else if (modeId === "taxi") startCourseObj(makeDeliveryCourse(S.hub.jobType || "taxi", w));
+  if (modeId === "park") return startLevel();
+  const race = modeId === "race";
+  const list = race ? RACE_TRACKS : DRAG_RACES;
+  const id = race ? S.hub.raceTrackId : S.hub.dragId;
+  const lock = (race ? raceLock : dragLock)(S.save, list.findIndex((t) => t.id === id));
+  if (lock) return toast(lock, "lock");
+  startCourseObj(race ? makeRaceCourse(id) : makeDragCourse(id));
 }
 function retry() {
   const c = S.drive?.course;
@@ -492,19 +498,21 @@ function retry() {
   const m = c.mode || "park";
   if (m !== "park") {
     S.hubMode = m;
+    if (m === "race") S.hub.raceTrackId = c.trackId;
+    else S.hub.dragId = c.dragId;
     launchHubMode(m);
-  } else if (c.isTestTrack) startTestTrack(S.testWeather);
-  else if (c.isCustom) startCourseObj(c);
+  } else if (c.isCustom) startCourseObj(c);
   else startLevel(c.i);
 }
 
 function inputs() {
   const t = new Set(touchMap.values());
+  const drag = S.drive?.mode === "drag";
   const nitroHold =
     keySet.has("ShiftLeft") ||
     keySet.has("ShiftRight") ||
     keySet.has("KeyN") ||
-    (!S.drive?.simGear && keySet.has("KeyE")) ||
+    (!drag && !S.drive?.simGear && keySet.has("KeyE")) ||
     t.has("nitro") ||
     mouseNitro;
   const nitroToggleKey = keySet.has("KeyX") || nitroTogglePulse;
@@ -517,6 +525,8 @@ function inputs() {
     nitroHold,
     nitroToggleKey,
     nitro: nitroHold || nitroToggleKey,
+    // Drag gear changes: Space (brake pedal on touch), E or the up-shift pad.
+    shift: S.drive?.mode === "drag" && (keySet.has("Space") || keySet.has("KeyE") || keySet.has("KeyQ")),
   };
 }
 
@@ -555,7 +565,7 @@ function frame(ts) {
     drift: drive.driftIntensity,
     nitroActive: Boolean(drive.nitroActive),
     countdown: drive.countdown,
-    topScale: drive.mode === "race" ? 2.65 : 1,
+    topScale: drive.mode === "park" ? 1 : 2.65,
     dt,
   });
   if (drive.status === "run" && !paused) anim = requestAnimationFrame(frame);
@@ -782,49 +792,14 @@ function act(id) {
     case "openGarageFromQuick":
       go("garage");
       break;
-    case "finishSession": {
-      if (!drive || !drive.isEndless) break;
-      closeDialog(false);
-      drive.status = "won";
-      const st = drive.stunt;
-      const score = st ? Math.round(st.score) : 0;
-      const reward = st
-        ? Math.min(420, 40 + Math.round(score / 18))
-        : Math.min(280, 35 + Math.round(drive.distanceDriven / 12 + drive.driftDistance / 3));
-      const stars = score >= 1400 || drive.distanceDriven >= 260 ? 3 : score >= 500 || drive.distanceDriven >= 110 ? 2 : 1;
-      onDrive("finish", {
-        win: true,
-        stars,
-        reward,
-        mode: drive.mode,
-        score,
-        airTime: st ? st.airTime : 0,
-        ringsCleared: st ? st.ringsCleared : 0,
-        distanceDriven: Math.round(drive.distanceDriven),
-        driftDistance: Math.round(drive.driftDistance),
-      });
-      break;
-    }
+
     case "backMode":
       if (drive?.course.mode && drive.course.mode !== "park") {
         S.hubMode = drive.course.mode;
         go("mode");
       } else go("levels");
       break;
-    case "testTrack":
-      startTestTrack(S.testWeather);
-      break;
-    case "weatherCycle": {
-      const cur = drive?.course?.weather || S.testWeather;
-      const next = WEATHER_ORDER[(WEATHER_ORDER.indexOf(cur) + 1) % WEATHER_ORDER.length];
-      S.testWeather = next;
-      S.hub.weather = next;
-      if (drive?.course.mode && drive.course.mode !== "park" && drive.isEndless) launchHubMode(drive.course.mode);
-      else if (drive?.course.isTestTrack) startTestTrack(next);
-      else break;
-      toast(WEATHER[next][1], WEATHER[next][0]);
-      break;
-    }
+
     case "drawer":
       toggleDrawer();
       break;
@@ -857,6 +832,21 @@ function act(id) {
       break;
     case "help":
       helpModal();
+      break;
+    case "demo":
+      wantDemo = true;
+      retry();
+      break;
+    case "relearn":
+      forgetSeen(S.hubMode === "drag" ? "drag-" : "race-");
+      forgetSeen("nitro");
+      forgetSeen("drift");
+      toast("İpuçları yeniden gösterilecek", "help");
+      break;
+    case "nextEvent":
+      if (S.result?.mode === "race") S.hub.raceTrackId = S.result.next;
+      else S.hub.dragId = S.result.next;
+      launchHubMode(S.hubMode = S.result.mode);
       break;
     case "records":
       recordsModal();
@@ -1017,10 +1007,8 @@ function act(id) {
 // ---- Events ----
 const DATA = {
   hubmode: (v) => openHubMode(v),
-  mweather: (v) => ((S.hub.weather = v), drawPage(false)),
-  mlaps: (v) => ((S.hub.raceLaps = Number(v)), drawPage(false)),
   rtrack: (v) => ((S.hub.raceTrackId = v), drawPage(false)),
-  mjob: (v) => ((S.hub.jobType = v), drawPage(false)),
+  rdrag: (v) => ((S.hub.dragId = v), drawPage(false)),
   qcar(cid) {
     const car = CARS.find((c) => c.id === cid);
     if (!car || !(S.save.owned.includes(cid) || S.save.freeplay)) return;
@@ -1260,7 +1248,7 @@ function init() {
     }
     if (S.screen === "game" && drive?.status === "run") {
       if (
-        (drive.mode === "race" &&
+        (drive.mode !== "park" &&
           (["KeyX", "ShiftLeft", "ShiftRight", "KeyN"].includes(e.code) || (!drive.simGear && e.code === "KeyE"))) ||
         ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)
       ) {

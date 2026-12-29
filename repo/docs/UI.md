@@ -52,12 +52,20 @@ Before that the garage is still reachable through any mode screen or the pause m
 | Area | Features → where they live now |
 | --- | --- |
 | Home | next level (big play), 3D car preview, modes, garage, quests (trophy), settings, coins/stars (→ records) |
-| Mode select | Park, Race, Drag, Stunt, City, Taxi/Cargo, free test track, course editor, per-mode records |
-| Mode setup | weather ×4, laps 2/3/5, 5 race tracks, taxi/cargo, active car (quick pick), start (Enter) |
-| Courses | 120 courses, 15 filters + own courses (play, edit, delete, empty state), locked state, stars |
+| Mode select | Park, Race, Drag, course editor, per-mode records |
+| Race / Drag setup | event cards with stars, best time and lock reason, rival line or track note, replay hints, active car (quick pick), start (Enter) |
+| Courses | 33 courses in 4 chapter tabs + own courses (play, edit, delete, empty state), locked state, stars, milestone badge |
 | Garage | 54 cars, 5 categories, prev/next (arrows), buy + confirm, select, test-select, engine audition, stats and equipment, 4 upgrades, paint, rims, spoiler |
 | Quick car | owned cars (all in free test), link to garage |
-| HUD | pause, retry, camera ×6, fullscreen, horn, lights, left/right signal, hazard, weather cycle, finish session, manual P-R-N-D, creep gear, nitro, mouse nitro, health, timer, speed, gear, distance, score, position, lap, minimap, sensors, backup camera, ghost, objectives, countdown, drift |
+| HUD | pause, retry, camera ×6, fullscreen, horn, lights, left/right signal, hazard, weather cycle, finish session, manual P-R-N-D, creep gear, nitro, mouse nitro, drag up-shift pad, health, timer, drag rev bar, speed, gear, distance, score, position, lap, minimap, sensors, backup camera, ghost, objectives, countdown, drift |
 | Popups | pause, result (park / other modes / defeat), achievements, precision, replay reward, settings, reset confirm, help, quests + claim, records, buy confirm |
 | Settings | sfx, music, two volumes, reduced motion, low graphics, wide camera, manual gears, backup camera, ghost, free test (unlock all), reset |
 | Controls | WASD/arrows, Space, R, Esc/P, C/V/1–6, F/Shift, Shift/X/N/E nitro, Q/E gears, Z/X/B signals, H, L, Enter, `?autostart=1` |
+
+## Onboarding
+
+Taught in play, one thing at a time, never blocking input.
+
+- **Park:** lesson courses loop a ghost demonstration until the car has moved 6 m. Pause → eye button replays it on any course.
+- **Race / Drag:** the coach hand appears at the moment of need (brake, drift, nitro, rev, shift). The setup screen's "İpuçlarını yeniden göster" resets it.
+- **World cues:** arrow on one-way bays, lime goal, rev bar that lights up in the green band.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { rig } from "./rigs.mjs";
 import {
   CARS,
   courses,
@@ -12,7 +13,6 @@ import { Drive } from "../src/drive.js";
 import {
   effectiveCar,
   defaultCarMod,
-  makeTestTrack,
   generateDailyQuests,
 } from "../src/tuning.js";
 import {
@@ -25,9 +25,6 @@ import {
   RACE_TRACKS,
   makeRaceCourse,
   makeDragCourse,
-  makeStuntCourse,
-  makeCityCourse,
-  makeDeliveryCourse,
 } from "../src/modes.js";
 import {
   ENGINE_PROFILES,
@@ -36,144 +33,7 @@ import {
   computeEngineTelemetry,
 } from "../src/engine_audio.js";
 const dt = 1 / 90;
-function autopark(course, car) {
-  let result = null,
-    finishes = 0;
-  const d = new Drive(course, car, (t, e) => {
-    if (t === "finish") {
-      result = e;
-      finishes++;
-    }
-  });
-  let idx = 0;
-  for (let i = 0; i < 90 * 150 && d.status === "run"; i++) {
-    while (
-      idx + 1 < course.path.length &&
-      Math.hypot(course.path[idx + 1].x - d.x, course.path[idx + 1].z - d.z) <
-        Math.hypot(course.path[idx].x - d.x, course.path[idx].z - d.z)
-    )
-      idx++;
-    const near = course.path[idx],
-      ahead = course.at(Math.min(course.distance, near.d + 2.6)),
-      reverse = course.reverse,
-      heading = d.h + (reverse ? Math.PI : 0),
-      dx = ahead.x - d.x,
-      dz = ahead.z - d.z;
-    let err = Math.atan2(dx, dz) - heading;
-    err = Math.atan2(Math.sin(err), Math.cos(err));
-    const rem =
-        course.distance - near.d < 1.5
-          ? Math.hypot(course.goal.x - d.x, course.goal.z - d.z)
-          : course.distance - near.d,
-      stop =
-        rem <
-        Math.min(0.55, Math.max(0.12, (course.goal.length - car.length) * 0.32)),
-      angle = clamp(
-        Math.atan(
-          (2 * car.wheelbase * Math.sin(err)) / Math.max(1, Math.hypot(dx, dz)),
-        ) * (reverse ? -1 : 1),
-        -car.steer,
-        car.steer,
-      );
-    const gas =
-      Math.abs(d.v) < Math.min(3.05, Math.max(1.0, rem * 1.4)) && !stop;
-    d.step(dt, {
-      up: !reverse && gas,
-      down: reverse && gas,
-      left: angle > 0 && d.steering < angle,
-      right: angle < 0 && d.steering > angle,
-      brake: stop,
-    });
-  }
-  assert.equal(
-    d.status,
-    "won",
-    `${course.name} / ${car.name}: couldn't park (${d.x.toFixed(2)},${d.z.toFixed(2)}).`,
-  );
-  assert.equal(result.stars, 3);
-  assert.equal(d.health, 5);
-  assert.equal(result.reward, 145 + 12 * course.i);
-  assert.ok(d.time > 1);
-  assert.equal(finishes, 1);
-  for (let i = 0; i < 100; i++) d.step(dt, { up: true });
-  assert.equal(finishes, 1);
-  console.log(
-    `✓ ${car.name} · ${course.name}: ${d.time.toFixed(1)}s, ${result.stars} stars, ${result.reward} credits`,
-  );
-}
-for (const c of courses.slice(0, 10)) for (const car of CARS) autopark(c, car);
-
-// Course catalog integrity (120 courses)
-assert.equal(courses.length, 120, "Expected 120 total courses (68 base + 52 Dr. Driving / Dr. Parking arcade)");
-assert.equal(
-  new Set(courses.map((c) => c.name)).size,
-  120,
-  "All 120 course names must be unique",
-);
-for (const c of courses) {
-  assert.ok(c.goal.width >= 3.55, `${c.name} goal width too narrow`);
-  assert.ok(c.goal.length >= 6.8, `${c.name} goal length too short`);
-  assert.ok(
-    c.box.minX <= 0 && c.box.maxX >= 0 && c.box.minZ <= 0 && c.box.maxZ >= 0,
-    `${c.name} start outside box`,
-  );
-  assert.ok(
-    c.goal.x >= c.box.minX &&
-      c.goal.x <= c.box.maxX &&
-      c.goal.z >= c.box.minZ &&
-      c.goal.z <= c.box.maxZ,
-    `${c.name} goal outside box`,
-  );
-  for (const cp of c.coinPickups || []) {
-    assert.ok(
-      cp.x >= c.box.minX && cp.x <= c.box.maxX && cp.z >= c.box.minZ && cp.z <= c.box.maxZ,
-      `${c.name} coin outside box`,
-    );
-  }
-  for (const pc of c.parkedCars || []) {
-    assert.ok(
-      pc.x >= c.box.minX && pc.x <= c.box.maxX && pc.z >= c.box.minZ && pc.z <= c.box.maxZ,
-      `${c.name} parked car outside box`,
-    );
-  }
-  for (const el of c.elevators || []) {
-    assert.ok(
-      el.x >= c.box.minX && el.x <= c.box.maxX && el.z >= c.box.minZ && el.z <= c.box.maxZ,
-      `${c.name} elevator outside box`,
-    );
-  }
-  for (const rp of c.ramps || []) {
-    assert.ok(
-      rp.x >= c.box.minX && rp.x <= c.box.maxX && rp.z >= c.box.minZ && rp.z <= c.box.maxZ,
-      `${c.name} ramp outside box`,
-    );
-  }
-  for (const dk of c.decks || []) {
-    assert.ok(
-      dk.minX >= c.box.minX - 0.5 && dk.maxX <= c.box.maxX + 0.5 && dk.minZ >= c.box.minZ - 0.5 && dk.maxZ <= c.box.maxZ + 0.5,
-      `${c.name} deck outside box`,
-    );
-  }
-  for (const bt of c.buttons || []) {
-    assert.ok(
-      bt.x >= c.box.minX && bt.x <= c.box.maxX && bt.z >= c.box.minZ && bt.z <= c.box.maxZ,
-      `${c.name} button outside box`,
-    );
-  }
-  const spawnCheck = new Drive(c, CARS[0]);
-  for (let k = 0; k < 5; k++) spawnCheck.step(dt, {});
-  assert.equal(spawnCheck.status, "run", `${c.name} failed immediately at spawn`);
-  assert.equal(spawnCheck.health, spawnCheck.maxHealth, `${c.name} collided immediately at spawn`);
-}
-
-// Helper to resolve any named course cleanly regardless of interleaved ordering
-const byName = (nm) => {
-  const found = courses.find((c) => c.name === nm);
-  assert.ok(found, `Missing expected course: ${nm}`);
-  return found;
-};
-
-const co = courses[0],
+const co = rig("classic"),
   pp = CARS[0];
 let result,
   hitCount = 0;
@@ -209,13 +69,20 @@ for (let health = 1; health <= 5; health++) {
   });
   for (let j = 0; j < 120; j++) d.step(dt, { brake: true });
   assert.equal(d.status, "won");
-  assert.equal(r.stars, health === 5 ? 3 : health >= 3 ? 2 : 1);
+  assert.equal(r.stars, health === 5 ? 3 : 2);
+  // Over par the time star is lost as well.
+  const slow = new Drive(co, pp, (t, e) => {
+    if (t === "finish") r = e;
+  });
+  Object.assign(slow, { x: co.goal.x, z: co.goal.z, h: co.goal.h + Math.PI, health, moved: true, time: co.par + 1 });
+  for (let j = 0; j < 120; j++) slow.step(dt, { brake: true });
+  assert.equal(r.stars, health === 5 ? 2 : 1);
 }
 let partial = new Drive(co, pp);
 Object.assign(partial, { x: co.goal.x + 1.52, z: co.goal.z, h: co.goal.h });
 for (let i = 0; i < 150; i++) partial.step(dt, { brake: true });
 assert.equal(partial.status, "run");
-const reverse = new Drive(courses[6], pp);
+const reverse = new Drive(rig("reverse"), pp);
 Object.assign(reverse, {
   x: reverse.course.goal.x,
   z: reverse.course.goal.z,
@@ -230,7 +97,7 @@ assert.equal(reverse.status, "won");
 
 let s = newSave();
 assert.equal(unlocked(s), 0);
-assert.equal(s.records.length, 120);
+assert.equal(s.records.length, courses.length);
 s.records[0] = { stars: 3, time: 8.9 };
 s.coins = 145;
 s.selected = 8;
@@ -245,35 +112,14 @@ assert.equal(v.coins, 145);
 v.coins = -8;
 assert.equal(validateSave(v).coins, 0);
 
-// Legacy 10-record and 68-record save migration & freeplay mode
-const legacySave = {
-  version: 1,
-  coins: 900,
-  owned: ["volt"],
-  car: "volt",
-  selected: 9,
-  records: Array.from({ length: 10 }, (_, idx) => ({
-    stars: 3,
-    time: 10 + idx,
-  })),
-  attempts: 20,
-  parks: 10,
-};
-const migrated = validateSave(legacySave);
-assert.equal(migrated.records.length, 120);
-assert.equal(unlocked(migrated), 10);
+// Old-campaign saves keep possessions and lose progress (details in campaign.mjs); freeplay opens everything.
+const migrated = validateSave({ version: 1, coins: 900, owned: ["volt"], car: "volt", selected: 9, records: Array.from({ length: 120 }, () => ({ stars: 3, time: 10 })), attempts: 20, parks: 10 });
+assert.equal(migrated.records.length, courses.length);
+assert.equal(unlocked(migrated), 0);
+assert.equal(migrated.coins, 900);
 assert.equal(migrated.freeplay, false);
-const mid68Save = validateSave({
-  ...legacySave,
-  selected: 67,
-  records: Array.from({ length: 68 }, (_, idx) => ({ stars: 2, time: 15 + idx })),
-});
-assert.equal(mid68Save.records.length, 120);
-assert.equal(unlocked(mid68Save), 68);
-assert.equal(mid68Save.selected, 67);
-const fpSave = validateSave({ ...newSave(), freeplay: true, selected: 119 });
-assert.equal(unlocked(fpSave), 119);
-assert.equal(fpSave.selected, 119);
+const fpSave = validateSave({ ...newSave(), freeplay: true, selected: courses.length - 1 });
+assert.equal(fpSave.selected, courses.length - 1);
 
 let sv = validateSave({
   ...newSave(),
@@ -319,7 +165,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
 // 1. Gate & Button (İlk Şalter)
 {
-  const gateCourse = byName("İlk Şalter");
+  const gateCourse = rig("gate");
   const d = new Drive(gateCourse, pp);
   // Driving straight into closed gate causes collision
   for (let i = 0; i < 400 && d.health === 5; i++) d.step(dt, { up: true });
@@ -339,7 +185,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
 // 2. Timed Gate Reset (Zamanlı Bariyer) & Hold Button (Bekçi Kulübesi)
 {
-  const timedC = byName("Zamanlı Bariyer");
+  const timedC = rig("timed");
   const timed = new Drive(timedC, pp);
   timed.x = timedC.buttons[0].x;
   timed.z = timedC.buttons[0].z;
@@ -351,7 +197,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   for (let i = 0; i < 90 * 19; i++) timed.step(dt, {});
   assert.equal(timed.gates[0].active, false, "Timed gate should close after timer expires");
 
-  const holdC = byName("Bekçi Kulübesi");
+  const holdC = rig("hold");
   const holdDrive = new Drive(holdC, pp);
   holdDrive.x = holdC.buttons[0].x;
   holdDrive.z = holdC.buttons[0].z;
@@ -363,7 +209,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
 // 3. Elevators & Rotating Elevator
 {
-  const elDrive = new Drive(byName("Dönerli Asansör"), pp); // -90 deg
+  const elDrive = new Drive(rig("lift"), pp); // -90 deg
   const el = elDrive.elevators[0];
   elDrive.x = el.x;
   elDrive.z = el.z;
@@ -385,7 +231,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(elDrive.status, "won", "Should park cleanly after rotating elevator");
 
   // Descending elevator
-  const desc = new Drive(byName("İniş Asansörü"), pp);
+  const desc = new Drive(rig("lift-down"), pp);
   assert.equal(desc.y, 3.2);
   desc.x = desc.elevators[0].x;
   desc.z = desc.elevators[0].z;
@@ -395,7 +241,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
 // 4. Traffic AI (İlk Kavşak)
 {
-  const tr = new Drive(byName("İlk Kavşak"), pp);
+  const tr = new Drive(rig("traffic"), pp);
   const x0 = tr.traffic[0].x;
   for (let i = 0; i < 45; i++) tr.step(dt, {});
   assert.notEqual(tr.traffic[0].x, x0, "AI traffic vehicle must move over time");
@@ -410,7 +256,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
 // 5. Ramp Climb & Bridge Gap Jump (İlk Uçuş & Köprü Boşluğu)
 {
-  const rampDrive = new Drive(byName("İlk Uçuş"), pp);
+  const rampDrive = new Drive(rig("ramp"), pp);
   for (let i = 0; i < 90 * 14 && rampDrive.status === "run"; i++) {
     const rem = rampDrive.z - rampDrive.course.goal.z;
     const stop = rem < 0.35;
@@ -420,7 +266,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(rampDrive.status, "won", "Should drive up ramp onto upper deck and park");
   assert.ok(Math.abs(rampDrive.y - 2.0) < 0.05);
 
-  const gapDrive = new Drive(byName("Köprü Boşluğu"), CARS.find((c) => c.id === "gt"));
+  const gapDrive = new Drive(rig("gap"), CARS.find((c) => c.id === "gt"));
   assert.equal(gapDrive.y, 1.6);
   let sawAirborne = false;
   for (let i = 0; i < 90 * 12 && gapDrive.status === "run"; i++) {
@@ -436,7 +282,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
 // 6. Roof Watermelon Cargo Basket (Pazar Yolu, Kasisli Sokak, Hasat Finali)
 {
-  const pazar = byName("Pazar Yolu");
+  const pazar = rig("cargo");
   const cargoDrive = new Drive(pazar, pp);
   assert.equal(cargoDrive.cargo.count, 15);
   assert.equal(cargoDrive.cargo.kept, 15);
@@ -444,7 +290,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
   // Sharp turn + hard braking / bumps spills watermelons
   let lostReason = null;
-  const spillDrive = new Drive(byName("Kasisli Sokak"), CARS.find((c) => c.id === "gt"), (t, e) => {
+  const spillDrive = new Drive(rig("cargo-bumps"), CARS.find((c) => c.id === "gt"), (t, e) => {
     if (t === "finish") lostReason = e.reason;
   });
   // Floor it over all 3 speed bumps
@@ -463,7 +309,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(lostReason, "cargo");
 
   // Pickup startsEmpty (Hasat Finali)
-  const pickupDrive = new Drive(byName("Hasat Finali"), pp);
+  const pickupDrive = new Drive(rig("cargo-pickup"), pp);
   assert.equal(pickupDrive.cargo.loaded, false);
   assert.equal(pickupDrive.goalActive, false);
   pickupDrive.x = pickupDrive.cargo.pickup.x;
@@ -476,7 +322,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
 // 7. Falling Balloons in Plaza (İlk Meydan Avı & Balon & Bariyer)
 {
-  const bDrive = new Drive(byName("İlk Meydan Avı"), pp);
+  const bDrive = new Drive(rig("balloons"), pp);
   assert.equal(bDrive.goalActive, false, "Balloon course goal starts passive");
   assert.ok(bDrive.balloons.items.length > 0, "Should spawn initial balloons");
   // Move directly to park spot prematurely: must NOT win
@@ -491,7 +337,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
   // Catch 4 balloons (including automatic gate trigger on Balon & Bariyer)
   // AND assert every spawned/respawned balloon stays strictly in front of closed gate!
-  const bgDrive = new Drive(byName("Balon & Bariyer"), pp);
+  const bgDrive = new Drive(rig("balloons-gate"), pp);
   const g1z = Math.max(bgDrive.gates[0].z1, bgDrive.gates[0].z2);
   for (let k = 0; k < 4; k++) {
     assert.ok(bgDrive.balloons.items.length > 0, `Balloon ${k + 1} must spawn`);
@@ -535,7 +381,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
 // 8. Special Zones: Wash, Charge, Conveyor, Ferry+Water, Turntable, Barrels, Photo, Ice
 {
-  const washC = byName("Oto Yıkama Tüneli");
+  const washC = rig("wash");
   const wash = new Drive(washC, pp);
   assert.equal(wash.goalActive, false);
   wash.x = washC.washZone.x;
@@ -544,7 +390,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(wash.washed, true);
   assert.equal(wash.goalActive, true);
 
-  const chargeC = byName("Şarj & Yakıt Durağı");
+  const chargeC = rig("charge");
   const charge = new Drive(chargeC, pp);
   assert.equal(charge.goalActive, false);
   charge.x = chargeC.chargeZone.x;
@@ -553,7 +399,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(charge.chargeDone, true);
   assert.equal(charge.goalActive, true);
 
-  const convC = byName("Yürüyen Bant Köprüsü");
+  const convC = rig("conveyor");
   const conv = new Drive(convC, pp);
   conv.x = convC.conveyors[0].x;
   conv.z = convC.conveyors[0].z;
@@ -561,7 +407,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   conv.step(dt, {});
   assert.ok(conv.x > cx0, "Conveyor should push car laterally");
 
-  const ferry = new Drive(byName("Hareketli Feribot"), pp);
+  const ferry = new Drive(rig("ferry"), pp);
   ferry.x = 8;
   ferry.z = -15;
   ferry.y = -0.5;
@@ -569,7 +415,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(ferry.health, 4, "Falling into water costs 1 health and respawns safely");
   assert.equal(ferry.z, 0, "Car respawns at safe anchor");
 
-  const ttC = byName("Döner Zemin");
+  const ttC = rig("turntable");
   const tt = new Drive(ttC, pp);
   tt.x = ttC.turntables[0].x;
   tt.z = ttC.turntables[0].z;
@@ -577,7 +423,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   tt.step(dt, {});
   assert.notEqual(tt.h, h0, "Turntable rotates car heading");
 
-  const brC = byName("Mıknatıslı Temizlik");
+  const brC = rig("barrels");
   const br = new Drive(brC, pp);
   for (const b of brC.barrels) {
     br.x = b.x;
@@ -588,7 +434,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(br.health, 5, "Collecting barrels must never damage the car");
   assert.equal(br.goalActive, true);
 
-  const phC = byName("Fotoğraf Çekimi");
+  const phC = rig("photo");
   const ph = new Drive(phC, pp);
   for (const pz of phC.photoZones) {
     ph.x = pz.x;
@@ -597,13 +443,13 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   }
   assert.equal(ph.goalActive, true);
 
-  const ice = new Drive(byName("Buz Pistinde Kayma"), pp);
+  const ice = new Drive(rig("ice"), pp);
   assert.equal(ice.objectiveText(), "BUZ PİSTİ: DİKKAT");
 }
 
 // 9. Unified 3D Physics: 4-Wheel Ramp Posture, Solid Deck Walls, Traffic 3s Stop/Resume & 3D Cargo
 {
-  const ilkUcus = byName("İlk Uçuş");
+  const ilkUcus = rig("ramp");
   const rampP = new Drive(ilkUcus, CARS.find((c) => c.id === "gt"));
   rampP.z = -14.5;
   rampP.y = 1.0;
@@ -621,7 +467,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   );
 
   // Ground-level car drives cleanly underneath high 3.2m deck on "Geri Çıkışlı Asansör" with no invisible wall or false sensor hit
-  const geriC = byName("Geri Çıkışlı Asansör");
+  const geriC = rig("lift");
   const underDeck = new Drive(geriC, CARS.find((c) => c.id === "togg_t10x") || pp);
   for (let i = 0; i < 90 * 4.5 && underDeck.z > -15.5; i++) {
     underDeck.step(dt, { up: true });
@@ -651,7 +497,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   for (let i = 0; i < 60; i++) lowSlabHit.step(dt, { up: true });
   assert.ok(lowSlabHit.x < dk0.minX, "Tall semi truck (2.75m) must collide with low 2.0m concrete deck slab");
 
-  const tDrive = new Drive(byName("İlk Kavşak"), pp);
+  const tDrive = new Drive(rig("traffic"), pp);
   const car0 = tDrive.traffic[0];
   assert.equal(car0.v, 0, "Traffic starts at 0 speed and accelerates smoothly");
   for (let i = 0; i < 60; i++) tDrive.step(dt, {});
@@ -673,7 +519,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   for (let i = 0; i < 90 * 2.2; i++) tDrive.step(dt, {});
   assert.ok(car0.blockedTimer === 0 && car0.v > 1.0, "Traffic car resumes driving smoothly after 3s once lane clears");
 
-  const gentleCargo = new Drive(byName("Pazar Yolu"), pp);
+  const gentleCargo = new Drive(rig("cargo"), pp);
   for (let i = 0; i < 90 * 1.5; i++) gentleCargo.step(dt, { up: true });
   assert.equal(gentleCargo.cargo.kept, 15, "Gentle straight acceleration keeps all 15 watermelons in basket");
   assert.ok(
@@ -713,7 +559,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(apex.brake > volt.brake && apex.grip > volt.grip && apex.reverse > volt.reverse);
 
   // Non-ABS Tier 1 wheel lockup & slide vs ABS Tier 4 crisp stop
-  const dLock = new Drive(courses[0], volt);
+  const dLock = new Drive(rig("classic"), volt);
   dLock.v = 9.0;
   let sawLock = false,
     sawBrakeSkid = false;
@@ -722,7 +568,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
     if (dLock.wheelsLocked) sawLock = true;
     if (dLock.wheelPhysics.some((w) => w.skid > 0.35 && w.smoke > 0.25)) sawBrakeSkid = true;
   }
-  const dAbs = new Drive(courses[0], apex);
+  const dAbs = new Drive(rig("classic"), apex);
   dAbs.v = 9.0;
   let absLocked = false;
   for (let i = 0; i < 45; i++) {
@@ -735,7 +581,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(Math.abs(dAbs.v) < Math.abs(dLock.v), "Tier 4 ABS decelerates faster than Tier 1 locked tires");
 
   // Controlled Handbrake Drift generates slipAngle, driftIntensity & rear skid/smoke
-  const driftDrive = new Drive(courses[40], CARS.find((c) => c.id === "drift_s15"));
+  const driftDrive = new Drive(rig("plaza"), CARS.find((c) => c.id === "drift_s15"));
   for (let i = 0; i < 90 * 1.4; i++) driftDrive.step(dt, { up: true });
   let maxDrift = 0,
     maxSqueal = 0;
@@ -748,15 +594,15 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(maxSqueal > 0.3, `Drift produces tire squeal intensity (got ${maxSqueal.toFixed(2)})`);
 
   // Precision Creep Gear
-  const noCreep = new Drive(courses[0], volt);
+  const noCreep = new Drive(rig("classic"), volt);
   assert.equal(noCreep.toggleCreep(), false, "Tier 1 Volt cannot enable Creep Gear");
-  const withCreep = new Drive(courses[0], apex);
+  const withCreep = new Drive(rig("classic"), apex);
   assert.equal(withCreep.toggleCreep(), true, "Tier 4 car activates Creep Gear");
   for (let i = 0; i < 90 * 3; i++) withCreep.step(dt, { up: true });
   assert.ok(withCreep.v <= 2.55, `Creep Gear caps forward speed around 2.5 m/s (got ${withCreep.v.toFixed(2)})`);
 
   // Directional Parking Sensors (none vs rear vs front_rear vs 360)
-  const plazaWalls = courses[40]; // surrounded by walls
+  const plazaWalls = rig("plaza"); // surrounded by walls
   const sNone = new Drive(plazaWalls, volt);
   sNone.x = plazaWalls.box.maxX - (volt.length * 0.5 + 0.9);
   sNone.z = 0;
@@ -815,20 +661,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(modded.spoiler, true);
   assert.equal(modded.rimHex, "#1e2224");
 
-  // B) Free Test Track & Custom Track Editor
-  const ttRain = makeTestTrack("rain");
-  assert.equal(ttRain.isTestTrack, true);
-  assert.equal(ttRain.weather, "rain");
-  const ttDrive = new Drive(ttRain, volt);
-  ttDrive.health = 1;
-  ttDrive.v = 6;
-  const wall = ttRain.box.maxZ;
-  ttDrive.z = wall - 1.2;
-  ttDrive.h = 0;
-  for (let i = 0; i < 60; i++) ttDrive.step(dt, { up: true });
-  assert.equal(ttDrive.status, "run", "Test track never ends in failure on 0 health");
-  assert.equal(ttDrive.health, 1, "Test track clamps health safely at 1 without failing");
-
+  // B) Custom Track Editor
   const bp = defaultEditorBlueprint();
   bp.name = "Deneme Pist";
   bp.cones.push({ x: 3, z: -5 });
@@ -842,8 +675,8 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
   // C) Rain weather slows braking compared to clear weather
   const gt = CARS.find((c) => c.id === "gt");
-  const clearD = new Drive(courses[0], gt);
-  const rainD = new Drive(byName("Gece Fırtına Finali"), gt); // night_rain
+  const clearD = new Drive(rig("classic"), gt);
+  const rainD = new Drive(rig("storm"), gt); // night_rain
   clearD.h = Math.PI;
   clearD.vx = 0;
   clearD.vz = -12;
@@ -860,7 +693,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   );
 
   // D) Manual P/R/N/D Gear Selector
-  const sim = new Drive(courses[0], volt, null, { simGear: true });
+  const sim = new Drive(rig("classic"), volt, null, { simGear: true });
   assert.equal(sim.gearSelect, "D");
   sim.setGear("P");
   for (let i = 0; i < 30; i++) sim.step(dt, { up: true });
@@ -872,7 +705,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(sim.v < -0.5, "Reverse gear (R) reverses when throttle (W/up) is pressed");
 
   // E) Horn Yields Nearby AI Traffic
-  const tc = new Drive(byName("İlk Kavşak"), volt);
+  const tc = new Drive(rig("traffic"), volt);
   const tr0 = tc.traffic[0];
   tc.x = tr0.x - 4;
   tc.z = tr0.z;
@@ -884,7 +717,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(tc.health, 5, "Honk yielding causes no damage");
 
   // F) Articulated Trailer Physics & Dual Car+Trailer Goal Check (Römork İlk Çekim)
-  const tCourse = byName("Römork İlk Çekim");
+  const tCourse = rig("trailer");
   const towCar = CARS.find((c) => c.id === "pickup");
   const trDrive = new Drive(tCourse, towCar);
   assert.ok(trDrive.trailer !== null, "Trailer course initializes articulated trailer");
@@ -913,7 +746,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(trDrive.status, "won", "Wins when both tow vehicle and trailer are parked cleanly");
 
   // G) Valet Multi-Checkpoints & Repair Station (Vale & Servis Hattı)
-  const vCourse = byName("Vale & Servis Hattı");
+  const vCourse = rig("valet");
   const vd = new Drive(vCourse, volt);
   assert.equal(vd.goalActive, false, "Valet course goal stays passive until valet checkpoints complete");
   for (const vp of vd.valetPoints) {
@@ -939,7 +772,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(vd.repaired, true);
 
   // H) Ghost Sample Recording & Save Preservation
-  const gd = new Drive(courses[0], volt);
+  const gd = new Drive(rig("classic"), volt);
   for (let i = 0; i < 60; i++) gd.step(dt, { up: true });
   assert.ok(gd.ghostSamples.length >= 4, "Ghost telemetry records timestamped vehicle poses");
   const fullSave = validateSave({
@@ -961,16 +794,16 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(validateSave({ ...newSave(), settings: { cameraMode: -3 } }).settings.cameraMode, 0);
   assert.equal(validateSave({ ...newSave(), settings: { cameraMode: 99 } }).settings.cameraMode, 5);
 
-  // I) 6-Mode Simulation Hub Generators, Physics & Completion Rules
-  assert.equal(SIM_MODES.length, 6, "Hub exposes all 6 core simulation modes");
+  // I) Three-mode generators, Physics & Completion Rules
+  assert.equal(SIM_MODES.length, 3, "Exactly Park, Race and Drag");
   assert.deepEqual(
     SIM_MODES.map((m) => m.id),
-    ["park", "race", "drag", "stunt", "city", "taxi"],
+    ["park", "race", "drag"],
   );
   const gtCar = CARS.find((c) => c.id === "gt");
 
   // I.1) Race Mode: 3-2-1 countdown lock & release, sequential checkpoints & finish
-  const raceCourse = makeRaceCourse("clear", 1);
+  const raceCourse = (() => { const c = makeRaceCourse("midye"); c.race.totalLaps = 1; return c; })();
   let raceRes = null;
   const rd = new Drive(raceCourse, gtCar, (t, e) => {
     if (t === "finish") raceRes = e;
@@ -990,152 +823,22 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(rd.status, "won", "Crossing all sequential checkpoints completes 1-lap race");
   assert.ok(raceRes && raceRes.win && raceRes.mode === "race" && raceRes.reward > 0);
 
-  // I.2) Drag Mode: 240m sprint win when player beats Valkyrie Drag
-  const dragCourse = makeDragCourse("clear", gtCar.top);
-  let dragRes = null;
-  const dd = new Drive(dragCourse, gtCar, (t, e) => {
-    if (t === "finish") dragRes = e;
-  });
-  for (let i = 0; i < 90 * 3.1; i++) dd.step(dt, { up: true });
+  // I.2) Drag: countdown, then a finished run reports its mode (full runs are in campaign.mjs)
+  const dd = new Drive(makeDragCourse("kalkis"), gtCar);
+  for (let i = 0; i < 90 * 3.1; i++) dd.step(dt, { up: dd.drag.me.rev < 0.68 });
   assert.equal(dd.countdown, 0, "Drag countdown clears");
-  dd.z = dragCourse.drag.finishZ - 1;
-  dd.step(dt, { up: true });
+  for (let i = 0; i < 90 * 40 && dd.status === "run"; i++) dd.step(dt, { up: true, brake: dd.drag.me.rpm > 0.9 && i % 9 === 0 });
   assert.equal(dd.status, "won", "Crossing finish line before rival wins drag race");
-  assert.ok(dragRes && dragRes.win && dragRes.mode === "drag");
-
-  // I.3) Stunt Mode: endless mode health resilience, air-time + stunt ring score
-  const stuntCourse = makeStuntCourse("clear");
-  const sd = new Drive(stuntCourse, gtCar);
-  assert.equal(sd.isEndless, true, "Stunt arena is endless");
-  sd.y = 3.3;
-  sd.airborne = true;
-  sd.x = stuntCourse.stunt.rings[0].x;
-  sd.z = stuntCourse.stunt.rings[0].z;
-  for (let i = 0; i < 45; i++) sd.step(dt, { up: true });
-  assert.ok(sd.stunt.ringsCleared >= 1, "Driving through stunt ring awards ring clearance");
-  assert.ok(sd.stunt.score >= 250, "Stunt mode accumulates ring & airtime score");
-  sd.health = 1;
-  sd.cooldown = 0;
-  sd.y = 0;
-  sd.airborne = false;
-  sd.x = stuntCourse.obstacles[0].x;
-  sd.z = stuntCourse.obstacles[0].z;
-  sd.vx = 0;
-  sd.vz = -8;
-  sd.v = 8;
-  sd.step(dt, {});
-  assert.ok(sd.status === "run" && sd.health >= 1, "Endless mode does not fatally end on crash");
-
-  // I.4) City Mode: cruising traffic & 3.0s collision stop preserved
-  const cityCourse = makeCityCourse("clear");
-  const cd = new Drive(cityCourse, gtCar);
-  assert.equal(cd.isEndless, true);
-  assert.ok(cityCourse.obstacles.length >= 12 && cd.traffic.length === 4);
-  const cityCar = cd.traffic[0];
-  cd.x = cityCar.x;
-  cd.z = cityCar.z;
-  cd.v = 3;
-  cd.vx = 0;
-  cd.vz = -3;
-  cd.step(dt, {});
-  assert.equal(cityCar.blockedTimer, 3.0, "City traffic stops for 3.0s on collision");
-
-  // I.5) Taxi & Cargo Delivery Mode: 3 sequential pickup -> dropoff shifts complete mission
-  const taxiCourse = makeDeliveryCourse("taxi", "clear");
-  let taxiRes = null;
-  const td = new Drive(taxiCourse, gtCar, (t, e) => {
-    if (t === "finish") taxiRes = e;
-  });
-  for (const job of taxiCourse.delivery.jobs) {
-    td.x = job.pickup.x;
-    td.z = job.pickup.z;
-    td.v = 0;
-    td.vx = 0;
-    td.vz = 0;
-    for (let i = 0; i < 45; i++) td.step(dt, {});
-    td.x = job.dropoff.x;
-    td.z = job.dropoff.z;
-    td.v = 0;
-    td.vx = 0;
-    td.vz = 0;
-    for (let i = 0; i < 45; i++) td.step(dt, {});
-  }
-  assert.equal(td.status, "won", "Completing all 3 pickup/dropoff jobs finishes shift");
-  assert.ok(taxiRes && taxiRes.deliveries === 3 && taxiRes.reward > 400);
-
-  // I.6) hubStats save preservation & defaults
-  const hubSave = validateSave({
-    ...newSave(),
-    hubStats: { raceWins: 4, dragBest: 8.42, stuntBest: 2150, deliveries: 9 },
-  });
-  assert.equal(hubSave.hubStats.raceWins, 4);
-  assert.equal(hubSave.hubStats.dragBest, 8.42);
-  assert.equal(hubSave.hubStats.stuntBest, 2150);
-  assert.equal(hubSave.hubStats.deliveries, 9);
 }
 
-// 12. Dr. Driving & Dr. Parking Interleaved Progression, Expanding Scale & Multi-Mechanic Combos (Courses 11..120)
+// 12. Engine mechanics: parked cars, limits, pads, sweepers, combos
 {
   const volt = CARS.find((c) => c.id === "volt");
   const apex = CARS.find((c) => c.id === "fantom_apex");
   const gtCar = CARS.find((c) => c.id === "gt");
 
-  // 12.0) Anti-clustering & 4-tier progressive area expansion
-  for (let idx = 10; idx < courses.length; idx++) {
-    assert.equal(courses[idx].i, idx, `Course index mismatch at ${idx}`);
-    if (idx > 10) {
-      assert.notEqual(
-        courses[idx].mech,
-        courses[idx - 1].mech,
-        `Consecutive courses #${idx} (${courses[idx - 1].name}) and #${idx + 1} (${courses[idx].name}) must NOT repeat the same primary mech (${courses[idx].mech})`,
-      );
-    }
-  }
-  const areaOf = (c) => (c.box.maxX - c.box.minX) * (c.box.maxZ - c.box.minZ);
-  const avgArea = (arr) => arr.reduce((s, c) => s + areaOf(c), 0) / arr.length;
-  const t1 = avgArea(courses.slice(68, 81));
-  const t2 = avgArea(courses.slice(81, 94));
-  const t3 = avgArea(courses.slice(94, 107));
-  const t4 = avgArea(courses.slice(107, 120));
-  assert.ok(
-    t1 < t2 && t2 < t3 && t3 < t4,
-    `Arcade tier areas must grow progressively (T1=${Math.round(t1)}, T2=${Math.round(t2)}, T3=${Math.round(t3)}, T4=${Math.round(t4)})`,
-  );
-  assert.ok(t4 >= 6000, `Tier 4 mega-campuses average >= 6000 m² (got ${Math.round(t4)})`);
-  const multiComboCount = courses
-    .slice(68, 120)
-    .filter((c) => {
-      const featureCount = [
-        Boolean(c.parkedCars?.length),
-        Boolean(c.traffic?.length),
-        Boolean(c.balloons),
-        Boolean(c.elevators?.length),
-        Boolean(c.ramps?.length),
-        Boolean(c.cargo),
-        Boolean(c.gates?.length),
-        Boolean(c.sweepers?.length),
-        Boolean(c.coinPickups?.length),
-        Boolean(c.boostPads?.length),
-        Boolean(c.oilPatches?.length),
-        Boolean(c.turntables?.length),
-        Boolean(c.conveyors?.length),
-        Boolean(c.ferries?.length),
-        Boolean(c.washZone),
-        Boolean(c.chargeZone),
-        Boolean(c.valetPoints?.length),
-        Boolean(c.trailer),
-        Boolean(c.noBrakes),
-        Boolean(c.fuelLimit),
-        Boolean(c.vipSmooth),
-        Boolean(c.oneHit),
-        Boolean(c.timeLimit),
-      ].filter(Boolean).length;
-      return featureCount >= 2;
-    }).length;
-  assert.equal(multiComboCount, 52, "Every single course from 69-120 combines multiple mechanics");
-
   // 12.1) Static parkedCars OBB collision & directional sensor proximity (Course 69)
-  const garageCourse = byName("Geniş Bulvar Paralel");
+  const garageCourse = rig("parked");
   const gDrive = new Drive(garageCourse, apex);
   assert.ok(gDrive.parkedCars.length >= 2, "Garage course initializes static parked cars");
   const neighbor = gDrive.parkedCars[0];
@@ -1155,7 +858,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(gDrive.health < gDrive.maxHealth, "Colliding with static parkedCar damages vehicle");
 
   // 12.2) No-Brakes Mode (Course 77) & Coast-to-Goal
-  const nbCourse = byName("Frensiz Jeton Şikanı");
+  const nbCourse = rig("no-brakes");
   const nbBrakeTest = new Drive(nbCourse, gtCar);
   nbBrakeTest.h = Math.PI;
   nbBrakeTest.v = 6.0;
@@ -1192,7 +895,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(straightNb.status, "won", "No-brakes vehicle coasts cleanly to stop inside goal");
 
   // 12.3) Fuel Limit Mode: throttle drains, coasting preserves fuel, empty stalls outside goal (Course 71)
-  const fuelCourse = byName("Eko Bulvar Süzülüş");
+  const fuelCourse = rig("fuel");
   const fDrive = new Drive(fuelCourse, volt);
   const fStart = fDrive.fuel;
   for (let i = 0; i < 60; i++) fDrive.step(dt, { up: true });
@@ -1215,7 +918,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
   // 12.4) VIP Smoothness Mode: rough swerves/bumps drop comfort -> 'vip' failure (Course 83)
   let vipReason = null;
-  const vipDrive = new Drive(byName("VIP Yıkama & Kasis"), gtCar, (t, e) => {
+  const vipDrive = new Drive(rig("vip"), gtCar, (t, e) => {
     if (t === "finish") vipReason = e.reason;
   });
   for (let i = 0; i < 90 * 6 && vipDrive.status === "run"; i++) {
@@ -1234,7 +937,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
   // 12.5) Blitz Time Limit Expiry (Course 75: 28s Yıkama & Cep Blitz)
   let timeReason = null;
-  const blitzC = byName("28s Yıkama & Cep Blitz");
+  const blitzC = rig("blitz");
   const tFail = new Drive(blitzC, volt, (t, e) => {
     if (t === "finish") timeReason = e.reason;
   });
@@ -1247,7 +950,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 
   // 12.6) One-Hit Perfection Mode: 1 HP, single hit loses with 'oneHit', clean park awards 3 stars (Course 86)
   let oneHitReason = null;
-  const ohC = byName("Tek Hata: AVM Çıkışı");
+  const ohC = rig("one-hit");
   const ohDrive = new Drive(ohC, volt, (t, e) => {
     if (t === "finish") oneHitReason = e.reason;
   });
@@ -1277,7 +980,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(ohRes.stars, 3, "Clean oneHit park awards 3 stars");
 
   // 12.7) Boost Pads & Oil Slicks (Courses 74 & 76)
-  const bpDrive = new Drive(byName("Turbo Rampa & Jeton"), volt);
+  const bpDrive = new Drive(rig("boost"), volt);
   const pad = bpDrive.boostPads[0];
   bpDrive.x = pad.x;
   bpDrive.z = pad.z;
@@ -1286,7 +989,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   bpDrive.step(dt, {});
   assert.ok(bpDrive.v >= 12.0, `Boost pad launches speed to >=12 m/s (got ${bpDrive.v.toFixed(2)})`);
 
-  const oilC = byName("Üç Şerit & Yağ Kavşağı");
+  const oilC = rig("oil");
   const oilDrive = new Drive(oilC, apex);
   const oil = oilC.oilPatches[0];
   oilDrive.x = oil.x;
@@ -1298,7 +1001,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(oilDrive.driftIntensity > 0.25, "Oil slick induces strong lateral slide even on Tier 4 car");
 
   // 12.8) Rotating Sweeper Barrier Animation & Collision (Course 82)
-  const swDrive = new Drive(byName("Süpürge & Yağlı Cep"), volt);
+  const swDrive = new Drive(rig("sweeper"), volt);
   const sw0 = swDrive.sweepers[0];
   const hInit = sw0.h;
   for (let i = 0; i < 45; i++) swDrive.step(dt, {});
@@ -1311,7 +1014,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(swDrive.health < swDrive.maxHealth, "Hitting sweeping barrier damages vehicle");
 
   // 12.9) Multi-Mechanic Combo: Balon + Şalter + Kapı + Döner Asansör + Jeton (Course 97)
-  const comboCourse = byName("Balon, Şalter & Asansör");
+  const comboCourse = rig("combo");
   const cDrive = new Drive(comboCourse, volt);
   assert.equal(cDrive.goalActive, false, "Combo goal starts passive");
   assert.ok(cDrive.objectiveText().startsWith("BALON:"), "HUD prioritizes incomplete balloon objective first");
@@ -1337,11 +1040,11 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(cDrive.goalActive, true, "Goal activates once balloons & coins are complete");
 
   // 12.10) Combo Trailer (Course 116) with longest Semi tractor & Grand Finale (Level 120)
-  const semiTrailer = new Drive(byName("Eko Ağır Nakliye"), CARS.find((c) => c.id === "semi"));
+  const semiTrailer = new Drive(rig("trailer-heavy"), CARS.find((c) => c.id === "semi"));
   for (let i = 0; i < 5; i++) semiTrailer.step(dt, {});
   assert.equal(semiTrailer.health, 5, "Course 116 trailer spawns cleanly even with longest Semi tractor");
 
-  const finale = new Drive(courses[119], gtCar);
+  const finale = new Drive(rig("storm"), gtCar);
   assert.equal(finale.timeLimit, 85);
   assert.equal(finale.weather, "night_rain");
   assert.equal(finale.coinPickups.length, 3);
@@ -1445,7 +1148,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(airOut.triggerAirBrake, true, "Atlas V8 Semi triggers pneumatic air brake release when braking at speed");
 
   // Drive.engineGas distinguishes forward braking from acceleration & neutral revving
-  const parkC = courses[0];
+  const parkC = rig("classic");
   const dSim = new Drive(parkC, v10, () => {}, { simGear: true });
   dSim.setGear("N");
   dSim.step(dt, { up: true });
@@ -1459,7 +1162,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(dSim.braking, true, "Pressing down while moving forward engages braking");
   assert.equal(dSim.engineGas, false, "Braking while moving forward must NOT falsely rev engineGas");
 
-  const dragC = makeDragCourse("clear", v10.top);
+  const dragC = makeDragCourse();
   const dDrag = new Drive(dragC, v10);
   assert.ok(dDrag.countdown > 0, "Drag course starts with launch countdown");
   dDrag.step(dt, { up: true });
@@ -1479,24 +1182,14 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   const trackAspects = new Set();
   for (let i = 0; i < RACE_TRACKS.length; i++) {
     const tr = RACE_TRACKS[i];
-    if (i > 0) {
-      assert.ok(
-        tr.lengthM > RACE_TRACKS[i - 1].lengthM,
-        `Track ${i + 1} (${tr.lengthM}m) must be longer than Track ${i} (${RACE_TRACKS[i - 1].lengthM}m)`,
-      );
-      assert.ok(
-        tr.maxY > RACE_TRACKS[i - 1].maxY,
-        `Track ${i + 1} elevation (${tr.maxY}m) must exceed Track ${i} (${RACE_TRACKS[i - 1].maxY}m)`,
-      );
-    }
+    assert.ok(tr.lengthM > 400, `${tr.id} is long enough`);
     const xs = tr.pts.map((p) => p.x);
     const zs = tr.pts.map((p) => p.z);
     const spanX = Math.max(...xs) - Math.min(...xs);
     const spanZ = Math.max(...zs) - Math.min(...zs);
     trackAspects.add(`${tr.biome}:${Math.round((spanX / Math.max(1, spanZ)) * 10)}`);
   }
-  assert.ok(RACE_TRACKS[0].maxY >= 3.0, `Track 1 Coastal Sprint includes coastal rise >= 3m (got ${RACE_TRACKS[0].maxY}m)`);
-  assert.ok(RACE_TRACKS[4].maxY >= 16.0, `Track 5 Apex GP includes high >= 16m elevation climbs (got ${RACE_TRACKS[4].maxY}m)`);
+  assert.ok(Math.max(...RACE_TRACKS.map((t) => t.maxY)) >= 10, "at least one mountain track");
   assert.equal(trackAspects.size, 5, "Each of the 5 race circuits has a distinct biome & bounding silhouette");
 
   const gtCar = CARS.find((c) => c.id === "gt");
@@ -1511,7 +1204,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
     "Higher-priced sport/racing cars scale monotonically in top speed",
   );
 
-  const hillCourse = makeRaceCourse("clear", 2, "canyon_climb", gtCar);
+  const hillCourse = makeRaceCourse("testere");
   assert.ok(hillCourse.race?.compiled && typeof hillCourse.terrainAt === "function");
 
   // Hill terrain elevation query fidelity
@@ -1525,7 +1218,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.ok(offRoadQ.y < 0.05 && !offRoadQ.onAsphalt, "Terrain outside embankment settles smoothly to ground level");
 
   // Smooth steering progression test (both Park and Race avoid instant snap-steer)
-  const parkCourse = courses[0];
+  const parkCourse = rig("classic");
   const parkSmooth = new Drive(parkCourse, gtCar);
   for (let i = 0; i < 6; i++) parkSmooth.step(dt, { up: true, left: true });
   assert.ok(
@@ -1562,7 +1255,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   });
 
   // Also verify Apex GP (+18m viaduct & climbs) AI runs cleanly for 16s without getting stuck
-  const apexCourse = makeRaceCourse("clear", 4, "apex_gp", hyperCar);
+  const apexCourse = makeRaceCourse("gece");
   const ad = new Drive(apexCourse, hyperCar);
   for (let i = 0; i < 90 * 3.1; i++) ad.step(dt, {});
   for (let i = 0; i < 90 * 16.0; i++) ad.step(dt, { up: true });
@@ -1626,7 +1319,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   );
 
   // Clean launch for 2.65x forward speed + Nitro boost + Nitro+Left steering + price-to-speed on Apex GP 216m DRS straight
-  const sprintCourse = makeRaceCourse("night", 1, "apex_gp", gtCar);
+  const sprintCourse = makeRaceCourse("gece");
   let sprintNitroSfx = 0;
   const nd2 = new Drive(sprintCourse, gtCar, (t, e) => {
     if (t === "sfx" && e.kind === "nitro") sprintNitroSfx++;
@@ -1691,6 +1384,8 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
   assert.equal(ndTap.nitroActive, false, "Releasing nitroHold stops boost immediately");
 
   // Drift-to-Nitro recharge: initiate sustained high-speed drift turn without nitro pressed
+  // Put the car back on the long straight at speed before drifting.
+  Object.assign(nd2, { x: sprintCourse.startX, z: -20, h: Math.PI, v: 30, vx: 0, vz: -30, vLat: 0, steering: 0, splineIdx: -1 });
   nd2.nitro = 0.25;
   nd2.nitroActive = false;
   nd2.nitroLatched = false;
@@ -1734,7 +1429,7 @@ assert.equal(CARS.find((c) => c.id === "forklift").rearSteer, true);
 }
 
 console.log(
-  "✓ 540 classic runs, 54-car catalog, 120-course Park catalog, 6-mode Hub, 5 elevated NFS race tracks, 2.65x speeds, Nitro+Left & smooth steering checks passed.",
+  "✓ 54-car catalog, three modes, mechanic rigs, race physics, 2.65x speeds, Nitro+Left & smooth steering checks passed.",
 );
 
 
@@ -1745,20 +1440,19 @@ console.log(
 {
   const { ORDER, nextCourse, isUnlocked } = await import("../src/course.js");
   const { careerReward, precisionScore, precisionBonus } = await import("../src/assist.js");
-  const { auditCourse, duplicates } = await import("../scripts/audit-levels.mjs");
 
   assert.equal(new Set(ORDER).size, courses.length, "ORDER is a permutation");
   assert.equal(ORDER.at(-1), courses.length - 1, "finale stays last");
-  assert.equal(nextCourse(6), 10, "first mechanic lesson follows the classic basics");
+  assert.equal(nextCourse(6), 7);
 
   const gap = newSave();
   gap.records[0] = { stars: 3, time: 9 };
-  gap.records[40] = { stars: 2, time: 30 };
+  gap.records[20] = { stars: 2, time: 30 };
   const kept = validateSave(JSON.parse(JSON.stringify(gap)));
-  assert.equal(kept.records[40].stars, 2, "stars after a gap survive reload");
-  assert.equal(isUnlocked(kept, 40), true);
+  assert.equal(kept.records[20].stars, 2, "stars after a gap survive reload");
+  assert.equal(isUnlocked(kept, 20), true);
   assert.equal(unlocked(kept), 1);
-  assert.equal(isUnlocked(kept, 41), false);
+  assert.equal(isUnlocked(kept, 21), false);
   assert.equal(validateSave({ version: 1 }).settings.reducedMotion, false);
 
   assert.equal(careerReward(200, { stars: 3 }, 3, false).reward, 80);
@@ -1766,8 +1460,8 @@ console.log(
   assert.equal(careerReward(200, { stars: 2 }, 3, false).reward, 200);
   assert.equal(careerReward(200, { stars: 0 }, 1, false).reward, 200);
 
-  const d = new Drive(courses[0], CARS[0]);
-  const g = courses[0].goal;
+  const d = new Drive(rig("classic"), CARS[0]);
+  const g = rig("classic").goal;
   Object.assign(d, { x: g.x, z: g.z, h: g.h });
   assert.equal(precisionScore(d), 100);
   d.x += 1.5;
@@ -1776,16 +1470,14 @@ console.log(
   assert.equal(precisionBonus(100), 45);
   assert.equal(precisionBonus(20), 0);
 
-  for (const c of courses) assert.deepEqual(auditCourse(c), [], `course ${c.i + 1} audit`);
-  assert.deepEqual(duplicates(0.9), [], "no near-identical courses");
-  const samples = [[0, 0, 0, 0, 0], [0.5, 0, 0, -2, 0]];
+    const samples = [[0, 0, 0, 0, 0], [0.5, 0, 0, -2, 0]];
   const withGhost = newSave();
   withGhost.ghosts[3] = { time: 12, car: "volt", at: 5, samples };
   const back = validateSave(JSON.parse(JSON.stringify(withGhost)));
   assert.equal(back.ghosts[3].samples.length, 2, "ghost laps survive reload");
-  for (let i = 0; i < 45; i++) withGhost.ghosts[i] = { at: i, samples };
+  for (let i = 0; i < courses.length; i++) withGhost.ghosts[i] = { at: i, samples };
   const pruned = validateSave(JSON.parse(JSON.stringify(withGhost))).ghosts;
   assert.equal(Object.keys(pruned).length, 30);
-  assert.ok(pruned[44] && !pruned[0], "oldest ghosts are dropped first");
-  console.log("✓ career order, save gaps, replay economy, precision, ghosts and level audit");
+  assert.ok(pruned[courses.length - 1] && !pruned[0], "oldest ghosts are dropped first");
+  console.log("✓ career order, save gaps, replay economy, precision and ghosts");
 }

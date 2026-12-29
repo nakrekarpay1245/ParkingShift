@@ -13,11 +13,10 @@ const kbd = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join("");
 export function pause(drive) {
   const c = drive.course,
     mode = c.mode || "park";
-  const name = mode !== "park" ? `${{ race: "Yarış", drag: "Drag", stunt: "Akrobasi", city: "Şehir", taxi: "Taksi" }[mode] || ""} · ${c.name}` : c.isTestTrack || c.isCustom ? c.name : `${c.num}. ${c.name}`;
-  return `${head("Mola", false)}<p class="sheet-sub">${name}</p>${mode === "park" && c.hint && !c.isTestTrack ? `<p class="hint-line">${icon((MECH[c.mech] || MECH.special)[0], 30)}<span>${c.hint}</span></p>` : ""}
+  const name = mode !== "park" ? `${{ race: "Yarış", drag: "Drag" }[mode] || ""} · ${c.name}` : c.isCustom ? c.name : `${c.num}. ${c.name}`;
+  return `${head("Mola", false)}<p class="sheet-sub">${name}</p>${mode === "park" && c.hint ? `<p class="hint-line">${icon((MECH[c.mech] || MECH.special)[0], 30)}<span>${c.hint}</span></p>` : ""}
   <button class="play huge" data-action="resume" aria-label="Sürüşe devam et">${icon("play", 56)}</button>
-  <div class="icon-row">${ib("retry", "Yeniden başlat", 'data-action="retry"')}${ib("car", "Araç değiştir", 'data-action="quickCar"')}${ib("help", "Nasıl oynanır?", 'data-action="help"')}${ib("gear", "Ayarlar", 'data-action="settings"')}${mode !== "park" ? ib("race", "Mod ekranı", 'data-action="backMode"') : ""}${ib("home", "Ana menü", 'data-action="quit"')}</div>
-  ${drive.isEndless ? big("check", "Bitir ve ödülü al", "finishSession", "yes wide") : ""}`;
+  <div class="icon-row">${ib("retry", "Yeniden başlat", 'data-action="retry"')}${ib("car", "Araç değiştir", 'data-action="quickCar"')}${ib("help", "Nasıl oynanır?", 'data-action="help"')}${c.route ? ib("eye", "Gösteriyi izle", 'data-action="demo"') : ""}${ib("gear", "Ayarlar", 'data-action="settings"')}${mode !== "park" ? ib("race", "Mod ekranı", 'data-action="backMode"') : ""}${ib("home", "Ana menü", 'data-action="quit"')}</div>`;
 }
 
 const DEFEAT = {
@@ -43,22 +42,21 @@ export function result(r) {
     home = ib("home", "Ana menü", 'data-action="quit"'),
     again = ib("retry", "Tekrar oyna", 'data-action="retry"');
 
-  if (mode !== "park" || r.isTestTrack) {
-    const title =
-      mode === "race" ? (!r.win ? "Bitmedi" : `${r.rank || 1}. oldun!`) : mode === "drag" ? (r.win ? "Kazandın!" : "Rakip önde") : mode === "taxi" ? "Vardiya tamam!" : "Güzel sürüş!";
-    const facts = {
-      race: chip("trophy", `${r.rank || 1}/${r.totalRacers || 4}`, "Sıra"),
-      drag: chip("speed", r.maxSpeedKmh || 0, "km/sa"),
-      stunt: chip("star", r.score || 0, "Puan") + chip("stunt", `${comma(r.airTime || 0)} sn`, "Havada"),
-      city: chip("pin", `${r.distanceDriven || 0} m`, "Yol"),
-      taxi: chip("pin", r.deliveries || 3, "Teslimat"),
-    }[mode] || chip("tire", `${r.driftDistance || 0} m`, "Drift");
-    return `${head(title, false)}${resultStars(r.stars || 0)}${trophies(r)}<div class="facts">${facts}${mode === "stunt" ? "" : chip("clock", formatTime(r.time), "Süre")}</div>${reward(r)}
-    <div class="end-row">${home}<button class="play" data-action="retry" aria-label="Tekrar oyna">${icon("retry", 44)}</button>${mode !== "park" ? ib("race", "Mod ekranı", 'data-action="backMode"') : ib("car", "Araç seç", 'data-action="quickCar"')}</div>`;
+  if (mode !== "park") {
+    const title = mode === "race" ? (!r.win ? `${r.rank}. oldun` : r.rank === 1 ? "Kazandın!" : `Podyum: ${r.rank}.`) : r.win ? "Kazandın!" : "Rakip önde";
+    const secs = (v) => (v ? `${comma(v, 2)} sn` : "—");
+    const launch = { perfect: "Kusursuz", spin: "Patinaj", bog: "Boğuldu" }[r.launch] || "—";
+    const facts =
+      mode === "race"
+        ? chip("trophy", `${r.rank}/${r.totalRacers || 4}`, "Sıra") + chip("clock", formatTime(r.time), `Hedef ${formatTime(r.par)}`)
+        : chip("clock", secs(r.dragTime), `Rakip ${secs(r.rivalTime)}`) + chip("accel", launch, "Kalkış") + chip("speed", r.maxSpeedKmh || 0, "km/sa");
+    const goals = mode === "race" ? "★ podyum · ★★ birincilik · ★★★ hedef sürede birincilik" : `★ kazan · ★★ ${secs(r.par)} altı · ★★★ kusursuz kalkışla`;
+    return `${head(title, false)}${resultStars(r.stars || 0)}${trophies(r)}<div class="facts">${facts}</div>${reward(r)}<p class="note">${goals}</p>
+    <div class="end-row">${home}<button class="play" data-action="${r.next ? "nextEvent" : "retry"}" aria-label="${r.next ? "Sonraki yarış" : "Tekrar oyna"}">${icon(r.next ? "right" : "retry", 44)}</button>${r.next ? again : ""}${ib("race", "Mod ekranı", 'data-action="backMode"')}</div>`;
   }
 
   const final = !r.isCustom && r.i === courses.length - 1 && r.win;
-  const maxHp = !r.isCustom && courses[r.i]?.oneHit ? 1 : 5;
+  const par = r.isCustom ? 60 : courses[r.i]?.par;
   if (!r.win) {
     const [ic, title] = DEFEAT[r.reason] || ["cone", "Araç hurdaya döndü"];
     return `${head(title, false)}<div class="art wiggle">${icon(ic, 120)}</div>${trophies(r)}${r.reward ? reward(r) : `<b id="reward-count" hidden></b>`}
@@ -66,7 +64,7 @@ export function result(r) {
   }
   const next = r.isCustom ? ["retry", "retry", "Tekrar oyna"] : final ? ["careerDone", "records", "Sürücü karnesi"] : ["nextLevel", "right", "Sonraki parkur"];
   return `${head(final ? "Kariyer tamam!" : r.stars === 3 ? "Kusursuz!" : "Park tamam!", false)}${resultStars(r.stars)}${trophies(r)}
-  <div class="facts">${chip("clock", formatTime(r.time), r.isBest ? "Yeni rekor" : "Süre")}${chip("heart", `${r.health}/${maxHp}`, "Sağlamlık")}${r.precision !== null ? chip("target", `%${r.precision}`, r.bonus ? `+${r.bonus} bonus` : "Hassasiyet") : ""}</div>
+  <div class="facts">${chip("clock", formatTime(r.time), r.isBest ? "Yeni rekor" : "Süre")}${chip("heart", r.clean ? "Temiz" : "Çarptın", "Temas yok ★") + chip("trophy", `${par} sn`, r.inPar ? "Süre ★" : "Hedef süre")}${r.precision !== null ? chip("target", `%${r.precision}`, r.bonus ? `+${r.bonus} bonus` : "Hassasiyet") : ""}</div>
   ${reward(r)}${r.replay ? `<p class="note">${icon("retry", 22)}Tekrar sürüşü: ödülün %40'ı</p>` : ""}
   <div class="end-row">${home}<button class="play" data-action="${next[0]}" aria-label="${next[2]}">${icon(next[1], 50)}</button>${again}</div><p class="keys-only key-line">${kbd("Enter")}${icon("right", 20)}${kbd("R")}${icon("retry", 20)}</p>`;
 }

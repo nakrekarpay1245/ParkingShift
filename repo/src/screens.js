@@ -2,7 +2,8 @@
 import { CARS, courses, isUnlocked, starCount, completion, ORDER, formatTime } from "./course.js";
 import { PAINT_SWATCHES, RIM_STYLES, UPGRADE_DEFS } from "./tuning.js";
 import { buildCustomCourse } from "./editor.js";
-import { SIM_MODES, RACE_TRACKS } from "./modes.js";
+import { SIM_MODES, RACE_TRACKS, DRAG_RACES, raceLock, dragLock } from "./modes.js";
+import { CHAPTERS, fitsPark } from "./levels.js";
 import { icon, logo } from "./icons.js";
 import { S, MECH, WEATHER, WEATHER_ORDER, pad, num, esc, activeCar, tunedCar, getMod, selectedCourse } from "./state.js";
 
@@ -41,7 +42,7 @@ function backdrop() {
 export function home() {
   const c = selectedCourse(),
     { save } = S,
-    rookie = !save.parks,
+    rookie = !save.parks && save.owned.length === 1 && !save.coins,
     unclaimed = save.quests.items.filter((q) => q.progress >= q.target && !q.claimed).length;
   return `<section class="screen home" aria-label="Ana menü">${backdrop()}<div class="stage" id="preview-stage" role="img" aria-label="${tunedCar().name}"></div>
   <header class="top">${ib("gear", "Ayarlar", 'data-action="settings"')}<div class="top-end">${
@@ -57,24 +58,19 @@ export function home() {
   </nav></section>`;
 }
 
-const MODE_ART = { park: ["park", "Park"], race: ["race", "Yarış"], drag: ["drag", "Drag"], stunt: ["stunt", "Akrobasi"], city: ["city", "Şehir"], taxi: ["taxi", "Taksi"] };
+const MODE_ART = { park: ["park", "Park"], race: ["race", "Yarış"], drag: ["drag", "Drag"] };
 function modeStat(id) {
-  const hs = S.save.hubStats || {};
-  const v = {
-    park: [`star`, `${starCount(S.save)}`],
-    race: ["trophy", hs.raceWins || 0],
-    drag: ["clock", hs.dragBest ? formatTime(hs.dragBest) : 0],
-    stunt: ["star", hs.stuntBest || 0],
-    taxi: ["pin", hs.deliveries || 0],
-  }[id];
-  return v && v[1] ? `<small>${icon(v[0], 18)}${v[1]}</small>` : "";
+  const list = id === "park" ? S.save.records : Object.values(S.save[id] || {});
+  const total = { park: courses.length, race: RACE_TRACKS.length, drag: DRAG_RACES.length }[id];
+  const done = list.filter((r) => r.stars > 0).length;
+  return done ? `<small>${icon("star", 18)}${list.reduce((a, r) => a + r.stars, 0)} · ${done}/${total}</small>` : "";
 }
 
 export function modes() {
   return `<section class="screen">${topbar('data-nav="home"', "Modlar")}<div class="scroll"><div class="mode-grid">${SIM_MODES.map((m) => {
     const [ic, name] = MODE_ART[m.id];
     return `<button class="mode m-${m.id}" data-hubmode="${m.id}">${icon(ic, 76)}<b>${name}</b>${modeStat(m.id)}</button>`;
-  }).join("")}</div><div class="mode-extra"><button class="btn" data-action="testTrack">${icon("test", 34)}Test pisti</button><button class="btn" data-nav="editor">${icon("editor", 34)}Parkur çiz</button></div></div></section>`;
+  }).join("")}</div><div class="mode-extra"><button class="btn" data-nav="editor">${icon("editor", 34)}Parkur çiz</button></div></div></section>`;
 }
 
 function trackArt(tr) {
@@ -96,34 +92,27 @@ function trackArt(tr) {
 }
 
 export function setup() {
-  const id = S.hubMode,
-    { hub } = S,
-    [ic, name] = MODE_ART[id] || MODE_ART.race,
+  const id = S.hubMode === "drag" ? "drag" : "race",
+    { hub, save } = S,
+    [ic, name] = MODE_ART[id],
     car = tunedCar();
-  const choice = (attr, val, on, inner, label) =>
-    `<button class="chip ${on ? "on" : ""}" ${attr}="${val}" aria-pressed="${on}" aria-label="${label}" title="${label}">${inner}</button>`;
-  return `<section class="screen">${topbar('data-nav="modes"', `${icon(ic, 40)}${name}`)}<div class="scroll setup">
-  ${
+  const card = (attr, key, on, lock, art, title, line, got, best) =>
+    `<button class="card track ${on ? "on" : ""} ${lock ? "locked" : ""}" ${attr}="${key}" role="radio" aria-checked="${on}" aria-disabled="${Boolean(lock)}">${art}<b>${title}</b><small>${lock ? `${icon("lock", 16)}${lock}` : line}</small>${lock ? "" : `<small>${stars(got?.stars || 0, 16)}${got?.time ? ` ${formatTime(got.time)}` : best}</small>`}</button>`;
+  const list =
     id === "race"
-      ? `<div class="tracks" role="radiogroup" aria-label="Yarış pisti">${RACE_TRACKS.map((t) => {
-          const on = t.id === hub.raceTrackId;
-          return `<button class="card track ${on ? "on" : ""}" data-rtrack="${t.id}" role="radio" aria-checked="${on}">${trackArt(t)}<b>${t.name}</b><small>${t.lengthM} m ${dots(Math.min(3, Math.ceil((t.diff || 1) * 0.6)))}</small></button>`;
-        }).join("")}</div>`
-      : `<div class="hero-icon">${icon(ic, 150)}</div>`
-  }
-  <div class="chips" role="group" aria-label="Hava">${["clear", "night", "rain", "fog"].map((w) => choice("data-mweather", w, hub.weather === w, icon(WEATHER[w][0], 34), WEATHER[w][1])).join("")}</div>
-  ${id === "race" ? `<div class="chips" role="group" aria-label="Tur sayısı">${[2, 3, 5].map((n) => choice("data-mlaps", n, hub.raceLaps === n, `${icon("race", 24)}${n}`, `${n} tur`)).join("")}</div>` : ""}
-  ${id === "taxi" ? `<div class="chips" role="group" aria-label="Vardiya">${choice("data-mjob", "taxi", hub.jobType === "taxi", `${icon("taxi", 32)}Yolcu`, "Yolcu taşı")}${choice("data-mjob", "cargo", hub.jobType === "cargo", `${icon("cargo", 32)}Kargo`, "Kargo dağıt")}</div>` : ""}
+      ? RACE_TRACKS.map((t, i) => card("data-rtrack", t.id, t.id === hub.raceTrackId, raceLock(save, i), trackArt(t), t.name, `${t.lengthM} m · ${t.laps} tur ${dots(Math.ceil(t.diff * 0.6))}`, save.race[t.id], ""))
+      : DRAG_RACES.map((r, i) => card("data-rdrag", r.id, r.id === hub.dragId, dragLock(save, i), `<i class="rival-dot" style="background:${r.rival.color}">${icon("car", 40)}</i>`, `${i + 1}. ${r.name}`, `${r.rival.name} · ${r.dist} m`, save.drag[r.id], ""));
+  const chosen = id === "race" ? RACE_TRACKS.find((t) => t.id === hub.raceTrackId) : DRAG_RACES.find((r) => r.id === hub.dragId);
+  const tip = id === "race" ? chosen.subtitle : `“${chosen.rival.line}” ${chosen.lesson}`;
+  return `<section class="screen">${topbar('data-nav="modes"', `${icon(ic, 40)}${name}`)}<div class="scroll setup">
+  <div class="tracks ${id}" role="radiogroup" aria-label="${name}">${list.join("")}</div>
+  <p class="sheet-sub tip">${tip}</p>
+  <button class="btn small" data-action="relearn">${icon("help", 24)}İpuçlarını yeniden göster</button>
   </div><footer class="launch"><button class="btn car-pick" data-action="quickCar" aria-label="Araç değiştir: ${car.name}">${icon("car", 36)}<span>${car.name}</span></button><button class="btn go big" data-action="launchMode">${icon("play", 32)}Başla</button></footer></section>`;
 }
 
-const FILTERS = ["tümü", "classic", "garage", "constraint", "blitz", "arcade", "gate", "elevator", "traffic", "ramp", "cargo", "balloon", "weather", "trailer", "special", "custom"];
 export function matches(c, cat) {
-  if (cat === "tümü") return true;
-  if (cat === "special") return ["special", "combo", "valet"].includes(c.mech);
-  if (cat === "weather") return Boolean(c.weather && c.weather !== "clear");
-  if (cat === "trailer") return Boolean(c.trailer);
-  return c.mech === cat;
+  return c.district === cat || (cat === "panayir" && !["mahalle", "liman", "sanayi"].includes(c.district));
 }
 
 function customMap(c) {
@@ -136,11 +125,11 @@ export function levels() {
     cat = S.levelCategory,
     next = selectedCourse().i;
   const custom = save.customCourses.map((bp, i) => buildCustomCourse(bp, courses.length + i));
-  const chip = (id) => {
-    const [ic, label] = id === "tümü" ? ["records", "Tümü"] : MECH[id],
-      on = cat === id;
+  const chip = ([id, ic, label]) => {
+    const on = cat === id;
     return `<button class="chip ${on ? "on" : ""}" data-lcat="${id}" role="tab" aria-selected="${on}" aria-label="${label}" title="${label}">${icon(ic, 32)}${on ? `<span>${label}</span>` : ""}</button>`;
   };
+  const tabs = [...CHAPTERS.map((ch, i) => [ch.id, ["cone", "cargo", "gate", "balloon"][i], ch.name]), ["custom", "editor", "Kendi parkurların"]];
   let body;
   if (cat === "custom") {
     body = custom.length
@@ -152,14 +141,15 @@ export function levels() {
       .map((c) => {
         const locked = !isUnlocked(save, c.i),
           got = save.records[c.i]?.stars || 0,
-          wet = c.weather && c.weather !== "clear";
+          wet = c.weather && c.weather !== "clear",
+          par = `${c.par} sn`;
         return `<button class="level ${locked ? "locked" : ""} ${c.i === next ? "next" : ""}" data-level="${c.i}" aria-disabled="${locked}" aria-label="Parkur ${c.num}: ${c.name}${locked ? ", kilitli" : ""}">
-        <b>${c.num}</b>${locked ? icon("lock", 30) : stars(got, 18)}
-        ${c.mech !== "classic" ? `<i class="tag">${icon((MECH[c.mech] || MECH.special)[0], 24)}</i>` : ""}${wet ? `<i class="tag wx">${icon(WEATHER[c.weather][0], 22)}</i>` : ""}</button>`;
+        <b>${c.num}</b>${locked ? icon("lock", 30) : stars(got, 18)}${c.milestone ? `<i class="tag flag">${icon("trophy", 22)}</i>` : ""}
+        ${c.mech !== "classic" && !c.milestone ? `<i class="tag">${icon((MECH[c.mech] || MECH.special)[0], 24)}</i>` : ""}${wet ? `<i class="tag wx">${icon(WEATHER[c.weather][0], 22)}</i>` : ""}</button>`;
       })
       .join("")}</div>`;
   }
-  return `<section class="screen">${topbar('data-nav="home"', "Parkurlar", `<span class="pill done" aria-label="${completion(save)} / ${courses.length} tamamlandı">${icon("check", 18)}${completion(save)}/${courses.length}</span>`)}<nav class="filters" role="tablist" aria-label="Parkur türleri">${FILTERS.map(chip).join("")}</nav><div class="scroll" id="level-scroll">${body}</div></section>`;
+  return `<section class="screen">${topbar('data-nav="home"', "Parkurlar", `<span class="pill done" aria-label="${completion(save)} / ${courses.length} tamamlandı">${icon("check", 18)}${completion(save)}/${courses.length}</span>`)}<nav class="filters" role="tablist" aria-label="Parkur türleri">${tabs.map(chip).join("")}</nav><div class="scroll" id="level-scroll">${body}</div></section>`;
 }
 
 const CAR_CATS = [

@@ -2,6 +2,7 @@
 import { formatTime } from "./course.js";
 import { parkingState } from "./assist.js";
 import { icon } from "./icons.js";
+import { LAUNCH, SHIFT_PERFECT, SHIFT_GOOD } from "./drag.js";
 import { S, CAMS, WEATHER, MECH, markSeen, pad } from "./state.js";
 import { ib, comma } from "./screens.js";
 
@@ -22,8 +23,8 @@ const pedal = (ctl, ic, label, cls, key) =>
 export function hudMarkup(c, car) {
   const mode = c.mode || "park",
     isRace = mode === "race",
-    endless = Boolean(c.isTestTrack || c.isFreeRoam),
-    veteran = S.save.parks > 0 || mode !== "park" || c.isTestTrack || c.isCustom;
+    isDrag = mode === "drag",
+    veteran = S.save.parks > 0 || mode !== "park" || c.isCustom;
   const tool = (action, ic, label, key, attrs = "") =>
     `<button class="tool" data-action="${action}" aria-label="${label}" title="${label}" ${attrs}>${icon(ic, 30)}<kbd>${key}</kbd></button>`;
   const drawer = [
@@ -32,14 +33,12 @@ export function hudMarkup(c, car) {
     tool("sigL", "sigL", "Sol sinyal", "Z", 'id="btn-sig-l"'),
     tool("hazard", "hazard", "Dörtlü", "B", 'id="btn-hazard"'),
     isRace ? "" : tool("sigR", "sigR", "Sağ sinyal", "X", 'id="btn-sig-r"'),
-    endless ? tool("weatherCycle", WEATHER[c.weather || "clear"][0], `Hava: ${WEATHER[c.weather || "clear"][1]}`, "", 'id="btn-weather"') : "",
     tool("fullscreen", "full", "Tam ekran", ""),
   ].join("");
   return `<section class="screen game" id="gameframe" aria-label="${c.name}">
   <div class="viewport" id="viewport"></div>
   <div class="hud">
     <div class="hud-tl"><div class="row">${ib("pause", "Duraklat (Esc)", 'data-action="pause"')}${ib("retry", "Yeniden başlat (R)", 'data-action="retry"', "retry")}</div>
-      ${endless ? `<button class="btn yes small finish" data-action="finishSession">${icon("check", 26)}Bitir</button>` : ""}
       ${isRace ? `<canvas id="race-minimap" width="160" height="114" aria-label="Pist haritası"></canvas>` : ""}</div>
     <div class="hud-tc"><div class="status"><span class="hearts" id="health" role="meter" aria-label="Araç sağlamlığı" aria-valuemin="0" hidden></span><span class="badge" id="timer-badge" hidden>${icon("clock", 24)}<b id="timer"></b></span><span id="objective" class="badges"></span></div>
       <div class="assist" id="assist" hidden role="status"></div></div>
@@ -47,17 +46,18 @@ export function hudMarkup(c, car) {
       <canvas id="backup-cam" width="192" height="108" aria-label="Geri görüş kamerası" hidden></canvas></div>
     <div class="drawer" id="drawer" hidden><div class="tools">${drawer}</div><div class="cams" role="group" aria-label="Kamera açıları">${CAMS.map((name, i) => `<button class="chip" data-cam="${i}" aria-pressed="false">${name}</button>`).join("")}</div></div>
     <div class="countdown" id="countdown-banner" hidden></div>
+    ${isDrag ? `<div class="tach" id="tach" role="meter" aria-label="Devir göstergesi"><b id="tach-gear">1</b><div class="dial"><i id="tach-good"></i><i id="tach-zone"></i><i id="tach-needle"></i></div><span id="tach-msg"></span></div>` : ""}
     <div class="intro" id="intro" hidden></div>
     <div class="hud-bl">
       <div class="meters"><span class="speedo" id="speed-box" hidden><b id="speed">0</b><small>km/sa</small></span><span class="gear" id="gear" hidden></span></div>
-      <div class="pads steer">${pedal("left", "left", "Sola dön", "wheel-btn")}${pedal("right", "right", "Sağa dön", "wheel-btn")}</div></div>
+      <div class="pads steer" ${isDrag ? "hidden" : ""}>${pedal("left", "left", "Sola dön", "wheel-btn")}${pedal("right", "right", "Sağa dön", "wheel-btn")}</div></div>
     <div class="hud-br">
       <div class="sensor" id="sensor-hud" hidden aria-label="Park sensörü"><i data-sdir="front"></i><i data-sdir="rear"></i><i data-sdir="left"></i><i data-sdir="right"></i>${icon("car", 34)}<b id="sensor-dist"></b></div>
       ${S.save.settings.simGear ? `<div class="shifter" role="group" aria-label="Manuel vites">${["P", "R", "N", "D"].map((g) => `<button data-sgear="${g}">${g}</button>`).join("")}</div>` : ""}
       ${isRace ? `<div class="nitro" id="nitro-hud" role="meter" aria-label="Nitro">${icon("nitro", 26)}<i><b id="nitro-fill"></b></i><kbd>Shift</kbd></div>` : ""}
-      <div class="pads drive">
-        <div class="pad-col">${car.creepGear ? `<button class="pedal small" data-action="creep" id="creep-btn" aria-label="Yavaş vites">${icon("snail", 34)}</button>` : ""}${pedal("brake", "brake", "El freni", "small")}${pedal("down", "down", "Fren ve geri vites", "stop")}</div>
-        <div class="pad-col">${isRace ? pedal("nitro", "nitro", "Nitro", "small boost") : ""}${pedal("up", "up", "Gaz", "gas")}</div>
+      <div class="pads drive ${isDrag ? "drag" : ""}">
+        <div class="pad-col">${car.creepGear ? `<button class="pedal small" data-action="creep" id="creep-btn" aria-label="Yavaş vites">${icon("snail", 34)}</button>` : ""}${isDrag ? pedal("brake", "up", "Vites yükselt", "shift") : pedal("brake", "brake", "El freni", "small")}${pedal("down", "down", "Fren ve geri vites", "stop")}</div>
+        <div class="pad-col">${isRace || (isDrag && c.drag.race.nitro) ? pedal("nitro", "nitro", "Nitro", "small boost") : ""}${pedal("up", "up", "Gaz", "gas")}</div>
       </div></div>
     <div class="coach" id="coach" hidden></div>
     <p class="sr" id="prompt" aria-live="polite"></p>
@@ -101,17 +101,6 @@ function task(d) {
       rem = Math.max(0, Math.round(d.z - d.drag.finishZ));
     return badge("race", `${rem} m`, "", 1 - rem / total, "Bitişe");
   }
-  if (d.stunt) return badge("star", Math.round(d.stunt.score), "big", null, "Puan");
-  if (d.mode === "city") return badge("pin", `${Math.round(d.distanceDriven)} m`, "", null, "Gezilen yol");
-  if (d.delivery) {
-    const dl = d.delivery,
-      who = dl.jobType === "cargo" ? "cargo" : "taxi";
-    return (
-      badge(who, icon(dl.phase === "pickup" ? "up" : "down", 22), "task", null, `${dl.phase === "pickup" ? "Al" : "Bırak"}: ${dl.jobs[dl.jobIndex]?.[dl.phase]?.label || ""}`) +
-      count("pin", dl.jobIndex, dl.jobs.length, "Teslimat") +
-      badge("coin", dl.earnings, "", null, "Kazanç")
-    );
-  }
   const left = (list, key, ic, label) => {
     const n = list.filter((x) => x[key]).length;
     return n < list.length ? count(ic, n, list.length, label) : "";
@@ -154,7 +143,7 @@ export function updateHud(d) {
   show(h, d.health < max || d.oneHit);
   h.classList.toggle("hurt", now < hpUntil);
 
-  const driving = d.mode !== "park" || d.course.isTestTrack;
+  const driving = d.mode !== "park";
   const kmh = Math.round(Math.abs(d.v) * 3.6);
   show($("#speed-box"), driving);
   if (driving) html($("#speed"), String(kmh));
@@ -198,6 +187,7 @@ export function updateHud(d) {
 
   updateSensor(d);
   updateAssist(d);
+  updateTach(d);
   html($("#prompt"), d.status === "run" ? d.prompt : "");
 }
 
@@ -219,7 +209,7 @@ function updateSensor(d) {
 let holdStep = 0;
 function updateAssist(d) {
   const el = $("#assist");
-  const on = d.mode === "park" && !d.isEndless && d.near && d.status === "run";
+  const on = d.mode === "park" && d.near && d.status === "run";
   show(el, on);
   const step = on ? Math.floor(d.park * 3.999) : 0;
   if (step > holdStep) updateAssist.tick?.(step / 4);
@@ -235,6 +225,26 @@ function updateAssist(d) {
 }
 export const onHoldTick = (fn) => (updateAssist.tick = fn);
 
+function updateTach(d) {
+  const needle = $("#tach-needle");
+  if (!needle || !d.drag) return;
+  const me = d.drag.me,
+    staging = d.countdown > 0,
+    lo = staging ? LAUNCH - d.drag.race.window : SHIFT_PERFECT[0],
+    hi = staging ? LAUNCH + d.drag.race.window : SHIFT_PERFECT[1];
+  const zone = $("#tach-zone"),
+    good = $("#tach-good");
+  zone.style.left = `${lo * 100}%`;
+  zone.style.width = `${(hi - lo) * 100}%`;
+  good.style.left = `${SHIFT_GOOD * 100}%`;
+  good.style.width = staging ? "0" : `${(0.985 - SHIFT_GOOD) * 100}%`;
+  needle.style.left = `${Math.min(1, me.rpm) * 100}%`;
+  html($("#tach-gear"), String(me.gear + 1));
+  $("#tach").classList.toggle("go", me.rpm >= lo && me.rpm <= hi);
+  const word = staging ? "KALKIŞ: DEVRİ YEŞİLDE TUT" : { perfect: "MÜKEMMEL!", good: "İYİ", early: "ERKEN", spin: "PATİNAJ!", bog: "BOĞULDU" }[me.lastShift || me.launch] || "";
+  html($("#tach-msg"), word);
+}
+
 // ---- Coach: one idea at a time, shown by demonstration, never repeated once learnt. ----
 const coach = { key: "", age: 0, clock: 0 };
 const LESSONS = [
@@ -246,7 +256,10 @@ const LESSONS = [
   ["gears", (d) => d.simGear && d.gearSelect === "P", (d) => d.gearSelect !== "P", ".shifter", ["Q", "E"], "gears"],
   ["nitro", (d) => d.race && !d.countdown && d.nitro > 0.25, (d) => d.nitroActive, '[data-touch="nitro"]', ["Shift"], "nitro"],
   ["drift", (d) => d.race && Math.abs(d.v) > 9, (d) => d.driftIntensity > 0.4, '[data-touch="brake"]', ["Boşluk"], "tire"],
-  ["horn", (d) => d.mode === "city", null, "#btn-drawer", ["H"], "horn"],
+  ["race-brake", (d) => d.race && Math.abs(d.v) > 17 && d.course.race.compiled.sampleAtS(d.course.race.compiled.queryXZ(d.x, d.z, d.splineIdx).s + 38).curvature > 0.025, (d, k) => k.down, '[data-touch="down"]', ["S", "↓"], "brake"],
+  ["drag-rev", (d) => d.drag && d.countdown > 0, null, '[data-touch="up"]', ["W"], "accel"],
+  ["drag-shift", (d) => d.drag && !d.countdown && d.drag.me.gear < 4 && d.drag.me.rpm >= 0.86, (d) => d.drag.me.gear > 0, '[data-touch="brake"]', ["Boşluk"], "up"],
+  ["drag-nitro", (d) => d.drag && d.drag.me.nitro > 0 && d.drag.me.gear >= 2, (d) => d.drag.me.nitroT > 0, '[data-touch="nitro"]', ["N"], "nitro"],
   ["lights", (d) => d.car.lights && /night/.test(d.course.weather || ""), null, "#btn-drawer", ["L"], "bulb"],
   ["creep", (d) => d.car.creepGear && d.near, (d) => d.creepMode, "#creep-btn", ["F"], "snail"],
   ["retry", (d) => d.health < (d.maxHealth || 5) && !d.park, null, ".ib.retry", ["R"], "retry"],
@@ -297,7 +310,7 @@ export function coachTick(d, dt, keys) {
 /** A mechanic met for the first time gets a short picture card. */
 export function showIntro(c) {
   const el = $("#intro");
-  if (!el || (c.mode || "park") !== "park" || c.isTestTrack || c.isCustom || c.mech === "classic") return;
+  if (!el || (c.mode || "park") !== "park" || c.isCustom || c.mech === "classic") return;
   const key = `mech-${c.mech}`;
   if (S.seen[key]) return;
   markSeen(key);

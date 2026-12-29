@@ -2,7 +2,7 @@
 import { CARS, courses, clamp, newSave, validateSave, unlocked, isUnlocked } from "./course.js";
 import { defaultCarMod, effectiveCar } from "./tuning.js";
 import { defaultEditorBlueprint } from "./editor.js";
-import { RACE_TRACKS } from "./modes.js";
+import { RACE_TRACKS, DRAG_RACES } from "./modes.js";
 
 export const KEY = "parkshift.career.v1";
 const UI_KEY = "parkshift.ui.v1";
@@ -18,13 +18,13 @@ export const S = {
   garageIndex: 0,
   garageCategory: "tümü",
   garageTab: "stats",
-  levelCategory: "tümü",
+  levelCategory: "mahalle",
   desiredLevel: 0,
   editorDraft: defaultEditorBlueprint(),
   editorTool: "cone",
   testWeather: "clear",
   hubMode: "race",
-  hub: { weather: "clear", raceLaps: 3, raceTrackId: RACE_TRACKS[0].id, jobType: "taxi" },
+  hub: { raceTrackId: RACE_TRACKS[0].id, dragId: DRAG_RACES[0].id },
   seen: {},
 };
 
@@ -110,3 +110,13 @@ export const WEATHER = {
 };
 export const WEATHER_ORDER = ["clear", "night", "rain", "fog", "night_rain"];
 export const CAMS = ["Takip", "Geniş", "Arka", "Kaput", "Tepe", "Çapraz"];
+
+/** Tutorials can always be seen again. */
+export function forgetSeen(prefix = "") {
+  for (const k of Object.keys(S.seen)) if (k.startsWith(prefix)) delete S.seen[k];
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify(S.seen));
+  } catch {
+    /* nothing to persist */
+  }
+}

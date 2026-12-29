@@ -235,14 +235,6 @@ export function stepRaceAI(racers, player, course, dt, weather = "clear") {
         ? Math.sqrt(latGripBudget / maxCurv)
         : r.speed * 1.32;
 
-    const gapToPlayer = r.lapDist - playerProg;
-    const rubberBand =
-      gapToPlayer < -55
-        ? 1.06
-        : gapToPlayer > 70
-          ? 0.94
-          : 1.0;
-
     // Trigger AI Nitro on clear straights when well aligned
     const onStraight = maxCurv < 0.018 && Math.abs(err) < 0.24 && Math.abs(cur.lat) < halfW * 0.78;
     if (onStraight && r.nitro > 0.36 && !r.nitroActive && r.v > r.speed * 0.45) {
@@ -255,7 +247,7 @@ export function stepRaceAI(racers, player, course, dt, weather = "clear") {
       r.nitro = Math.max(0, r.nitro - 0.24 * dt);
     }
 
-    const baseDesired = r.speed * rubberBand * (r.nitroActive ? 1.24 : 1.0);
+    const baseDesired = r.speed * (r.nitroActive ? 1.24 : 1.0);
     let targetSpeed = Math.min(baseDesired, cornerSpeedCap, blockerCapSpeed);
     // Slow modestly when cutting sharply back from off-track grass or large yaw error
     if (Math.abs(err) > 0.85) {

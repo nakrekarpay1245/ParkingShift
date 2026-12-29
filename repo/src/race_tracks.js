@@ -1,5 +1,4 @@
-// 5 progressive Need-for-Speed-style smooth spline racing circuits with distinct shapes,
-// high-elevation hills/viaducts, 2.65x race speeds, and fast spatial terrain queries.
+// The five race circuits: smooth closed splines with fast spatial terrain queries.
 import { clamp } from "./course.js";
 
 function catmullRom1D(p0, p1, p2, p3, t) {
@@ -22,152 +21,84 @@ function wrapAngle(a) {
 
 export const RACE_TRACK_DEFS = [
   {
-    id: "coastal_sprint",
+    id: "midye",
     index: 1,
-    name: "Kıyı Parkı Devresi",
-    subtitle: "Doğu sahil şeridi boyunca akıcı geniş oval virajlar ve +3,5 m deniz sırtı.",
+    name: "Midye Koyu",
+    subtitle: "Geniş koy halkası ve tek bir keskin burun. Virajdan önce fren.",
     diff: 1,
-    halfW: 8.6,
+    halfW: 9.2,
     defaultWeather: "clear",
     biome: "coastal",
-    elevationTag: "+3,5 m Sahil Tepesi",
-    straightTag: "Geniş Sahil Ovali",
-    // Distinct EAST-curving sweeping coastal crescent (~440m) with smooth hill crest
-    knots: [
-      { x: 0, z: 22, y: 0 },
-      { x: 0, z: -28, y: 0 },
-      { x: 6, z: -74, y: 0.4 },
-      { x: 42, z: -96, y: 2.2 },
-      { x: 86, z: -76, y: 3.5 },
-      { x: 108, z: -32, y: 2.8 },
-      { x: 102, z: 18, y: 1.0 },
-      { x: 74, z: 54, y: 0 },
-      { x: 32, z: 56, y: 0 },
-      { x: 4, z: 42, y: 0 },
-    ],
+    elevationTag: "Sahil düzü",
+    straightTag: "Tek keskin burun",
+    laps: 2,
+    // Fixed rival figures: they never depend on the player's car or position.
+    rivals: { speed: [19.5, 20.8, 22.0], accel: 8.2, brake: 15, grip: 1.0 },
+    knots: [{ x: 0, z: 30, y: 0 }, { x: 0, z: -40, y: 0 }, { x: 10, z: -86, y: 0.3 }, { x: 46, z: -104, y: 1.4 }, { x: 78, z: -82, y: 2 }, { x: 72, z: -44, y: 1.4 }, { x: 84, z: -6, y: 0.8 }, { x: 106, z: 26, y: 0.4 }, { x: 96, z: 66, y: 0 }, { x: 56, z: 80, y: 0 }, { x: 14, z: 66, y: 0 }],
   },
   {
-    id: "city_boulevard",
+    id: "pazar",
     index: 2,
-    name: "Şehir Bulvarı GP",
-    subtitle: "L biçimli şehir caddeleri, keskin bulvar dönüşleri ve +7,5 m üst geçit viyadüğü.",
+    name: "Pazar Kestirmesi",
+    subtitle: "Sokak köşeleri ve sıkışık bir şikan. Geç fren yerleri sollama fırsatı.",
     diff: 2,
-    halfW: 8.4,
-    defaultWeather: "clear",
-    biome: "city",
-    elevationTag: "+7,5 m Üst Geçit",
-    straightTag: "L-Bulvar Cadde",
-    // Distinct wide horizontal L-grid street circuit (~650m) with prominent north flyover bridge
-    knots: [
-      { x: 0, z: 32, y: 0 },
-      { x: 0, z: -36, y: 0 },
-      { x: 0, z: -102, y: 0.5 },
-      { x: -34, z: -128, y: 3.2 },
-      { x: -96, z: -130, y: 7.5 },
-      { x: -162, z: -124, y: 7.2 },
-      { x: -194, z: -86, y: 3.0 },
-      { x: -190, z: -24, y: 0.4 },
-      { x: -146, z: -4, y: 0 },
-      { x: -92, z: -2, y: 0 },
-      { x: -78, z: 48, y: 0.8 },
-      { x: -38, z: 68, y: 0 },
-      { x: -4, z: 56, y: 0 },
-    ],
-  },
-  {
-    id: "canyon_climb",
-    index: 3,
-    name: "Vadi Tırmanışı",
-    subtitle: "Çapraz dağ tırmanışı, +13,0 m zirve firketesi ve yüksek hızlı vadi inişi.",
-    diff: 3,
     halfW: 8.2,
     defaultWeather: "clear",
-    biome: "canyon",
-    elevationTag: "+13,0 m Dağ Sırtı",
-    straightTag: "Çapraz Tırmanış",
-    // Distinct diagonal switchback hairpin mountain circuit (~860m) with massive +13m ridge climb
-    knots: [
-      { x: 0, z: 34, y: 0 },
-      { x: 0, z: -44, y: 0 },
-      { x: -10, z: -116, y: 1.5 },
-      { x: -58, z: -166, y: 6.2 },
-      { x: -122, z: -162, y: 11.4 },
-      { x: -148, z: -108, y: 13.0 },
-      { x: -114, z: -66, y: 9.2 },
-      { x: -64, z: -44, y: 5.0 },
-      { x: -44, z: 8, y: 2.4 },
-      { x: -86, z: 54, y: 4.8 },
-      { x: -68, z: 102, y: 6.6 },
-      { x: -12, z: 108, y: 3.0 },
-      { x: 34, z: 76, y: 0.8 },
-      { x: 16, z: 52, y: 0 },
-    ],
+    biome: "city",
+    elevationTag: "Üst geçit",
+    straightTag: "Dik köşeler",
+    laps: 2,
+    // Fixed rival figures: they never depend on the player's car or position.
+    rivals: { speed: [21.6, 23, 24.2], accel: 9.6, brake: 17, grip: 1.05 },
+    knots: [{ x: 0, z: 40, y: 0 }, { x: 0, z: -30, y: 0 }, { x: -2, z: -74, y: 0 }, { x: -24, z: -92, y: 0 }, { x: -66, z: -94, y: 1 }, { x: -100, z: -90, y: 3 }, { x: -112, z: -64, y: 4 }, { x: -92, z: -44, y: 3 }, { x: -78, z: -22, y: 1 }, { x: -96, z: 2, y: 0 }, { x: -132, z: 8, y: 0 }, { x: -148, z: 34, y: 0 }, { x: -134, z: 66, y: 0 }, { x: -92, z: 74, y: 0 }, { x: -30, z: 76, y: 0 }, { x: -6, z: 68, y: 0 }],
   },
   {
-    id: "midnight_viaduct",
+    id: "testere",
+    index: 3,
+    name: "Testere Boğazı",
+    subtitle: "Üç dişli boğaz: firketeler arasında kısa düzlükler. Drift burada nitro doldurur.",
+    diff: 3,
+    halfW: 8.0,
+    defaultWeather: "clear",
+    biome: "canyon",
+    elevationTag: "Dağ tırmanışı",
+    straightTag: "Üç firkete",
+    laps: 2,
+    // Fixed rival figures: they never depend on the player's car or position.
+    rivals: { speed: [24.6, 26.2, 27.6], accel: 11, brake: 19, grip: 1.1 },
+    knots: [{ x: 0, z: 30, y: 0 }, { x: 0, z: -50, y: 0 }, { x: -4, z: -104, y: 1 }, { x: -30, z: -124, y: 3 }, { x: -58, z: -106, y: 5 }, { x: -62, z: -66, y: 7 }, { x: -72, z: -36, y: 8 }, { x: -98, z: -30, y: 9 }, { x: -118, z: -52, y: 10 }, { x: -122, z: -112, y: 12 }, { x: -144, z: -142, y: 13 }, { x: -182, z: -132, y: 12 }, { x: -190, z: -92, y: 10 }, { x: -190, z: 20, y: 5 }, { x: -176, z: 70, y: 3 }, { x: -134, z: 88, y: 2 }, { x: -60, z: 92, y: 1 }, { x: -12, z: 72, y: 0 }],
+  },
+  {
+    id: "gece",
     index: 4,
-    name: "Gece Otoyolu & Viyadük",
-    subtitle: "İki kanatlı dev otoyol elması, uzun nitro etabı ve +15,5 m çift viyadük.",
+    name: "Gece Köprüsü",
+    subtitle: "İki upuzun düzlük, iki firkete. Nitroyu sollamaya sakla.",
     diff: 4,
-    halfW: 8.8,
+    halfW: 9.4,
     defaultWeather: "night",
     biome: "viaduct",
-    elevationTag: "+15,5 m Çift Viyadük",
-    straightTag: "Dev Otoyol Elması",
-    // Distinct wide hammerhead/diamond dual-wing highway extending both -X and +X (~1080m)
-    knots: [
-      { x: 0, z: 42, y: 0 },
-      { x: 0, z: -56, y: 0 },
-      { x: 18, z: -136, y: 2.5 },
-      { x: 86, z: -164, y: 9.2 },
-      { x: 146, z: -126, y: 14.5 },
-      { x: 138, z: -46, y: 12.0 },
-      { x: 78, z: 12, y: 4.5 },
-      { x: 52, z: 86, y: 1.0 },
-      { x: -18, z: 128, y: 3.4 },
-      { x: -96, z: 118, y: 9.8 },
-      { x: -158, z: 62, y: 15.5 },
-      { x: -166, z: -26, y: 13.8 },
-      { x: -116, z: -96, y: 6.2 },
-      { x: -68, z: -48, y: 1.6 },
-      { x: -58, z: 32, y: 0.4 },
-      { x: -16, z: 76, y: 0 },
-      { x: -2, z: 66, y: 0 },
-    ],
+    elevationTag: "Körfez köprüsü",
+    straightTag: "Upuzun düzlükler",
+    laps: 2,
+    // Fixed rival figures: they never depend on the player's car or position.
+    rivals: { speed: [27.6, 29, 30.4], accel: 12.5, brake: 22, grip: 1.15 },
+    knots: [{ x: 0, z: 70, y: 0 }, { x: 0, z: -30, y: 1 }, { x: 0, z: -130, y: 6 }, { x: 2, z: -200, y: 10 }, { x: 24, z: -236, y: 11 }, { x: 62, z: -240, y: 11 }, { x: 88, z: -212, y: 10 }, { x: 86, z: -150, y: 8 }, { x: 64, z: -96, y: 6 }, { x: 66, z: -40, y: 6 }, { x: 90, z: 10, y: 5 }, { x: 90, z: 90, y: 2 }, { x: 76, z: 134, y: 0 }, { x: 38, z: 150, y: 0 }, { x: 8, z: 126, y: 0 }],
   },
   {
-    id: "apex_gp",
+    id: "zirve",
     index: 5,
-    name: "Zirve Grand Prix Pisti",
-    subtitle: "Dev DRS düzlüğü, üç sektörlü yıldız GP geometrisi ve +18,0 m gökyüzü geçidi.",
+    name: "Karlı Zirve",
+    subtitle: "Yağmurlu dağ pisti: yonca virajları, dar boğaz, uzun iniş. Şampiyonluk yarışı.",
     diff: 5,
-    halfW: 9.0,
-    defaultWeather: "clear",
+    halfW: 8.8,
+    defaultWeather: "rain",
     biome: "gp",
-    elevationTag: "+18,0 m Zirve Geçidi",
-    straightTag: "3 Sektörlü GP Pisti",
-    // Distinct multi-sector star/hook championship Grand Prix layout (~1420m+)
-    knots: [
-      { x: 0, z: 54, y: 0 },
-      { x: 0, z: -56, y: 0 },
-      { x: 0, z: -168, y: 0.8 },
-      { x: -38, z: -226, y: 6.5 },
-      { x: -118, z: -222, y: 14.2 },
-      { x: -152, z: -152, y: 18.0 },
-      { x: -114, z: -98, y: 12.5 },
-      { x: -148, z: -38, y: 6.0 },
-      { x: -214, z: -12, y: 9.8 },
-      { x: -218, z: 68, y: 14.6 },
-      { x: -158, z: 128, y: 11.0 },
-      { x: -76, z: 146, y: 5.5 },
-      { x: 18, z: 138, y: 2.2 },
-      { x: 96, z: 98, y: 7.2 },
-      { x: 112, z: 32, y: 4.5 },
-      { x: 74, z: -14, y: 1.2 },
-      { x: 52, z: 66, y: 0 },
-      { x: 10, z: 96, y: 0 },
-      { x: 0, z: 82, y: 0 },
-    ],
+    elevationTag: "Zirve geçidi",
+    straightTag: "Yonca virajları",
+    laps: 3,
+    // Fixed rival figures: they never depend on the player's car or position.
+    rivals: { speed: [28, 29.4, 30.8], accel: 12.2, brake: 22, grip: 1.15 },
+    knots: [{ x: 0, z: 50, y: 0 }, { x: 0, z: -40, y: 0 }, { x: 4, z: -112, y: 2 }, { x: 34, z: -146, y: 5 }, { x: 80, z: -140, y: 8 }, { x: 96, z: -104, y: 10 }, { x: 78, z: -70, y: 11 }, { x: 92, z: -38, y: 11 }, { x: 132, z: -44, y: 12 }, { x: 170, z: -24, y: 12 }, { x: 174, z: 22, y: 10 }, { x: 146, z: 50, y: 9 }, { x: 150, z: 90, y: 7 }, { x: 138, z: 132, y: 5 }, { x: 96, z: 144, y: 4 }, { x: 62, z: 118, y: 3 }, { x: 48, z: 92, y: 1 }, { x: 14, z: 94, y: 0 }],
   },
 ];
 
@@ -423,6 +354,8 @@ export function buildCompiledTrack(def) {
   };
 }
 
+export const getRaceTrack = (id) => RACE_TRACK_DEFS.find((t) => t.id === id) || RACE_TRACK_DEFS[0];
+
 const COMPILED_CACHE = new Map();
 
 export function getCompiledTrack(trackId) {
@@ -442,6 +375,7 @@ export const RACE_TRACKS = RACE_TRACK_DEFS.map((d) => {
     subtitle: d.subtitle,
     diff: d.diff,
     biome: d.biome || "gp",
+    laps: d.laps,
     lengthM: Math.round(c.loopLength),
     maxY: Number(c.maxY.toFixed(1)),
     elevationTag: d.elevationTag,
@@ -461,6 +395,7 @@ export function buildRaceCourse(
   playerCar = null,
 ) {
   const tr = getCompiledTrack(trackId);
+  const def = getRaceTrack(tr.id);
   const w = weather || tr.defaultWeather || "clear";
   const pts = tr.pts;
   const halfW = tr.halfW;
@@ -519,43 +454,11 @@ export function buildRaceCourse(
   const startY = p0.y;
   const startH = p0.h;
 
-  // Pace-balanced 3 realistic AI rivals: 2.65x race-mode speeds + track tier scaling so faster/pricier player cars outrun rivals
-  const pTop = (playerCar?.top || 12.5) * RACE_SPEED_MULT;
-  const pRev = (playerCar?.reverse || 3.5) * RACE_SPEED_MULT;
-  const trackBaseTop = 25.0 + (tr.index - 1) * 3.4;
-  const blendedBaseTop = trackBaseTop * 0.44 + pTop * 0.56;
-
+  const pace = def.rivals;
   const rivalRoster = [
-    {
-      id: "racer_1",
-      model: "gt",
-      color: "#e63946",
-      name: "Apex GT-R",
-      style: "aggressive",
-      paceMul: 0.99 + tr.index * 0.014,
-      sOff: -5.2,
-      lat: 2.4,
-    },
-    {
-      id: "racer_2",
-      model: "drift_s15",
-      color: "#38a3f1",
-      name: "Silvia S15",
-      style: "drifter",
-      paceMul: 0.96 + tr.index * 0.013,
-      sOff: -14.5,
-      lat: -2.9,
-    },
-    {
-      id: "racer_3",
-      model: "coupe_track",
-      color: "#f4a261",
-      name: "Kuzey GT3",
-      style: "precision",
-      paceMul: 0.93 + tr.index * 0.013,
-      sOff: -14.5,
-      lat: 2.9,
-    },
+    { id: "racer_1", model: "gt", color: "#e63946", name: "Baturhan", style: "aggressive", sOff: -5.2, lat: 2.4, k: 2 },
+    { id: "racer_2", model: "drift_s15", color: "#38a3f1", name: "Yankı", style: "drifter", sOff: -14.5, lat: -2.9, k: 1 },
+    { id: "racer_3", model: "coupe_track", color: "#f4a261", name: "Sevgi Teyze", style: "precision", sOff: -14.5, lat: 2.9, k: 0 },
   ];
 
   const traffic = rivalRoster.map((rv) => {
@@ -566,11 +469,11 @@ export function buildRaceCourse(
       color: rv.color,
       name: rv.name,
       style: rv.style,
-      speed: clamp(blendedBaseTop * rv.paceMul, 22.0, 46.5),
-      reverseSpeed: clamp(pRev, 6.0, 18.5),
-      accel: (playerCar?.accel || 7.2) * 1.9 * (0.94 + rv.paceMul * 0.06),
-      brake: (playerCar?.brake || 12.0) * 1.7,
-      grip: (playerCar?.grip || 1.0) * (rv.style === "drifter" ? 0.92 : 1.04),
+      speed: pace.speed[rv.k],
+      reverseSpeed: 9,
+      accel: pace.accel,
+      brake: pace.brake,
+      grip: pace.grip,
       maxSteer: 0.72,
       steer: 0,
       wheelbase: 2.65,

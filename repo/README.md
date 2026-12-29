@@ -8,10 +8,11 @@ Türkçe arayüzlü, tek oyunculu, tarayıcıda çalışan arcade park ve sürü
 
 ## İçerik
 
-- **120 kariyer parkuru:** klasik koridorlar, kapı & şalter, asansör, rampa, balon, karpuz, trafik, römork, hava & gece, frensiz / yakıtlı / süreli görevler ve karma finaller.
-- **54 araç:** boya, jant, spoyler ve dört yükseltme (motor, fren, lastik, teknoloji).
-- **6 mod:** Park, Yarış (5 pist), Drag, Akrobasi, Şehir, Taksi & Kargo.
-- Parkur editörü, serbest test pisti, günlük görevler, başarımlar, hayalet tur, 6 kamera.
+- **Park:** 4 bölümde 33 elle tasarlanmış parkur (`docs/LEVELS.md`).
+- **Yarış:** 5 pist; rakiplerin hızı sabittir, oyuncunun aracına göre değişmez.
+- **Drag:** kalkış devri, vites zamanlaması ve nitro üzerine 10 düello.
+- **54 araç**, boya, jant, spoyler ve dört yükseltme. Uzunluğu 5,2 m veya genişliği 2,06 m üstündeki araçlar kariyer park parkurlarına sığmaz; oyun Volt RS ile devam eder.
+- Parkur editörü, günlük görevler, başarımlar, hayalet tur, 6 kamera.
 
 ## Park etme
 
@@ -23,11 +24,12 @@ Aracın tamamını park kutusunun içine, kutunun uzun kenarına yaklaşık para
 
 ## Yıldız ve ekonomi
 
-- Yıldız: tam sağlamlık 3, en az 3 puan 2, aksi hâlde 1.
-- Ödül: `55 + 30 × yıldız + 12 × parkur sırası (kod indeksi)`.
+- Park: park et ★, hiç çarpmadan ★, hedef sürede ★.
+- Yarış: podyum ★, birincilik ★★, hedef sürede birincilik ★★★.
+- Drag: kazan ★, hedef süre ★★, hedef süre + kusursuz kalkış ★★★.
+- Park ödülü `40 + 25 × yıldız + 6 × (parkur sırası - 1)`; iyileşmeyen tekrar sürüşü ödülün %40'ını verir.
 - **Park hassasiyeti bonusu:** ortalanmış ve düz park için en fazla +45 kredi.
-- **Tekrar sürüşü:** yıldız veya rekor iyileşmezse ödülün %40’ı.
-- Serbest Test modunda parkurlar açıktır; yükseltme, boya ve jant normal fiyatlıdır.
+- Ayarlardaki "tümünü aç" seçeneği bütün kilitleri kaldırır.
 
 ## Kontroller
 
@@ -38,6 +40,7 @@ Aracın tamamını park kutusunun içine, kutunun uzun kenarına yaklaşık para
 | R | Anında yeniden başlat (duraklatma ve sonuç ekranında da) |
 | Esc / P | Duraklat |
 | C, V, 1–6 | Kamera |
+| Boşluk / E (drag) | Vites yükselt |
 | F / Shift | Hassas yavaş vites (donanımı olan araçlarda); yarışta Shift = nitro |
 | Q / E | Manuel P-R-N-D vites (ayarlardan açılır) |
 | Z, X, B | Sinyaller, dörtlü (yarışta X = nitro aç/kapa) |
@@ -51,7 +54,7 @@ Ses efektleri ve müzik ayrı açılıp kapanır; ana ses ve müzik düzeyi ayr�
 
 ## Kayıt
 
-Veriler `localStorage` içinde `parkshift.career.v1` anahtarında tutulur. Parkurun kalıcı kimliği dizi indeksidir; ekrandaki sıra `ORDER` listesinden gelir, bu yüzden sıralamayı değiştirmek kayıtları bozmaz. En yeni 30 hayalet tur saklanır.
+Veriler `localStorage` içinde `parkshift.career.v1` anahtarında tutulur (`version: 2`). Eski kampanyanın (sürüm 1) kaydında krediler, araçlar, yükseltmeler, ayarlar ve kendi parkurların korunur; eski ilerleme ve hayaletler silinir.
 
 ## Geliştirme
 
@@ -59,26 +62,24 @@ Node.js 20+:
 
 ```sh
 npm install
-npm test                         # fizik, ilerleme, kayıt ve parkur denetimi
-npm run build                    # PARKSHIFT.html üretir (elle düzenleme)
-node scripts/audit-levels.mjs    # parkur raporu
+npm test                          # fizik, kayıt ve kampanya (her bölüm gerçek fizikle sürülür)
+npm run build                     # PARKSHIFT.html üretir (elle düzenleme)
+node scripts/solve.mjs [id...]    # park rotalarını ve hedef süreleri yeniden üretir
+node scripts/calibrate.mjs        # drag rakiplerini ve yarış/drag hedef sürelerini yeniden ölçer
+node scripts/audit-levels.mjs     # yerleşim raporu
+PLAYWRIGHT_DIR=... node scripts/shots.mjs out   # her bölümün tepeden ve takip kamerası görüntüsü
 ```
 
-Parkur denetimi; kutuya/başlangıca taşan engelleri, kuşbakışı erişilemeyen hedefleri, kendi kapısının ardında kalan düğmeleri ve birbirinin kopyası parkurları arar. Rampa, asansör, köprü ve su içeren çok katlı parkurlarda erişilebilirlik **denetlenmez**; bunlar elle oynanmalıdır.
-
-### Kaynak düzeni
+Bir parkur değiştirildiğinde `solve.mjs` çalıştırılmalıdır; rota bulunamazsa parkur geçilemiyor demektir.
 
 | Dosya | İçerik |
 | --- | --- |
-| `src/app.js`, `state.js` | Oyun akışı, girişler, ortak durum |
-| `src/screens.js`, `popups.js`, `hud.js`, `icons.js`, `style.css` | Arayüz (bkz. `docs/UI.md`) |
-| `src/drive.js` | Sürüş fiziği, çarpışma, görevler, park doğrulama |
-| `src/assist.js` | Hizalama bilgisi, hassasiyet bonusu, tekrar ödülü |
-| `src/course.js`, `levels.js`, `arcade_levels.js` | Parkurlar, sıra, kayıt doğrulama |
-| `src/scenery.js`, `model.js`, `vfx.js` | Sahne, araç modelleri, kıvılcım / konfeti / işaretler |
-| `src/sound.js`, `engine_audio.js` | Web Audio ile sentezlenen sesler ve müzik |
-| `src/modes.js`, `race_ai.js`, `race_tracks.js` | Diğer modlar |
-| `src/cars.js`, `tuning.js`, `editor.js` | Araçlar, yükseltmeler, editör |
+| `src/levels.js`, `course.js` | Park parkurları, ilerleme, kayıt |
+| `src/race_tracks.js`, `race_ai.js`, `drag.js`, `modes.js` | Yarış, drag, kilitler |
+| `src/autodrive.js` | Testlerin ve oyun içi gösterinin sürücüsü |
+| `src/routes.js`, `measured.js` | Üretilen rotalar ve ölçülen süreler |
+| `src/app.js`, `state.js`, `screens.js`, `popups.js`, `hud.js` | Akış ve arayüz (bkz. `docs/UI.md`) |
+| `src/drive.js`, `scenery.js`, `world.js` | Fizik ve sahne |
 
 ## Varlıklar
 

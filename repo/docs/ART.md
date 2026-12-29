@@ -30,16 +30,17 @@ so the game now uses no tone mapping and a softer rig (`addWorldLights` in `src/
 
 ## Districts
 
-Courses are assigned by their mechanic (`districtFor` in `src/world.js`); ice wins over everything.
+Each campaign course names its district (`district` in `src/levels.js`), so scenery and lesson change together.
+Custom courses still use `districtFor` in `src/world.js`; ice wins over everything.
 
-| District | Courses | Story told at the edges |
+| District | Used for | Story told at the edges |
 | --- | --- | --- |
-| Mahalle Pazarı | classic, gate, city, taxi | Painted townhouses, tea tables, market stalls, laundry, cats, chalk hopscotch |
-| Eski Liman | cargo, constraint, weather | Cranes, lighthouses, containers, fishing boats, gulls, anchor stencils |
-| Sanayi Sitesi | ramp, elevator, garage, blitz | Repair shops with half-open shutters, a car on the lift, tyres and drums, gear stencils |
-| Lunapark | balloon, special, drag, stunt | Ferris wheels, striped tents, bunting, balloon sellers, star stencils |
-| Sahil Yolu | trailer, combo, circuits | Beach huts, palms, parasols, sun loungers, fish and waves |
-| Karlı Tepe | ice courses | Snow-roofed houses, pines, snowmen, sledges |
+| Mahalle Pazarı | chapter 1, basics | Painted townhouses, tea tables, market stalls, laundry, cats, chalk hopscotch |
+| Eski Liman | chapter 2, parking craft | Cranes, lighthouses, containers, fishing boats, gulls, anchor stencils |
+| Sanayi Sitesi | chapter 3, switches and ramps; uphill drag | Repair shops with half-open shutters, a car on the lift, tyres and drums, gear stencils |
+| Lunapark | moving obstacles, most drags | Ferris wheels, striped tents, bunting, balloon sellers, star stencils |
+| Sahil Yolu | rain, oil, trailer | Beach huts, palms, parasols, sun loungers, fish and waves |
+| Karlı Tepe | ice | Snow-roofed houses, pines, snowmen, sledges |
 
 ## How it is built
 

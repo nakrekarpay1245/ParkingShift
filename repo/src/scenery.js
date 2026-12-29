@@ -283,41 +283,6 @@ export function roadArt(course) {
         ctx.fillRect(-8.0 + i * 0.62, course.drag.finishZ - 0.6 + j * 0.6, 0.62, 0.6);
       }
     }
-  } else if ((course.mode === "city" || course.mode === "taxi") && course.city) {
-    // Sidewalk city block bases and wide 14m dark asphalt avenues with yellow dividers & crosswalks
-    ctx.fillStyle = "#d9bb98";
-    ctx.fillRect(b.minX, b.minZ, ww, dd);
-    const avX = course.city.avenuesX || [-36, 0, 36];
-    const avZ = course.city.avenuesZ || [-72, -36, 0];
-    ctx.fillStyle = "#544a63";
-    for (const x of avX) ctx.fillRect(x - 7, b.minZ, 14, dd);
-    for (const z of avZ) ctx.fillRect(b.minX, z - 7, ww, 14);
-    ctx.strokeStyle = "rgba(242,196,75,.68)";
-    ctx.lineWidth = 0.16;
-    ctx.setLineDash([1.6, 1.4]);
-    for (const x of avX) {
-      ctx.beginPath();
-      ctx.moveTo(x, b.minZ + 2);
-      ctx.lineTo(x, b.maxZ - 2);
-      ctx.stroke();
-    }
-    for (const z of avZ) {
-      ctx.beginPath();
-      ctx.moveTo(b.minX + 2, z);
-      ctx.lineTo(b.maxX - 2, z);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-    // Crosswalks at each avenue intersection
-    ctx.fillStyle = "rgba(232,236,225,.65)";
-    for (const x of avX) {
-      for (const z of avZ) {
-        for (let k = -5; k <= 5; k += 1.25) {
-          ctx.fillRect(x + k - 0.3, z - 8.2, 0.6, 1.4);
-          ctx.fillRect(x + k - 0.3, z + 6.8, 0.6, 1.4);
-        }
-      }
-    }
   } else {
     // Plaza floor dashed grid markings (X and Z axes for large campus spatial orientation)
     ctx.strokeStyle = "rgba(229,231,210,.14)";
@@ -336,16 +301,7 @@ export function roadArt(course) {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    if (course.mode === "stunt") {
-      ctx.strokeStyle = "rgba(213,252,97,.32)";
-      ctx.lineWidth = 0.24;
-      ctx.beginPath();
-      ctx.arc(24, -36, 7.2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(24, -36, 4.4, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    
   }
   if (!course.mode || course.mode === "park") stencils(ctx, districtFor(course).key, b, rng(73 + course.i));
   // Exterior hatching, white edge lines and drain covers.
@@ -1385,6 +1341,14 @@ export class View3D {
       const gPlane = new T.Mesh(new T.PlaneGeometry(g.width, g.length), this.goalPadMat);
       gPlane.rotation.x = -Math.PI / 2;
       this.goalGroup.add(gPlane);
+      if (g.oneWay) {
+        const arrow = new T.Shape();
+        [[-0.3, -1.6], [0.3, -1.6], [0.3, 0.5], [0.85, 0.5], [0, 1.9], [-0.85, 0.5], [-0.3, 0.5]].forEach(([x, y], k) => (k ? arrow.lineTo(x, y) : arrow.moveTo(x, y)));
+        const mesh = new T.Mesh(new T.ShapeGeometry(arrow), new T.MeshBasicMaterial({ color: "#fffaf0", side: T.DoubleSide }));
+        mesh.rotation.x = Math.PI / 2;
+        mesh.position.y = 0.07;
+        this.goalGroup.add(mesh);
+      }
       for (const s of [-1, 1]) {
         box(this.goalGroup, 0.14, 0.06, g.length, s * (g.width / 2), 0.02, 0, this.goalPadMat);
         box(this.goalGroup, g.width, 0.06, 0.14, 0, 0.02, s * (g.length / 2), this.goalPadMat);
@@ -1392,7 +1356,7 @@ export class View3D {
       scene.add(this.goalGroup);
     }
 
-    // Mode-specific 3D world props (Race Checkpoints, Drag Tree & Finish Gantry, Stunt Rings, Delivery Beacon)
+    // Mode-specific 3D world props (Race Checkpoints, Drag Tree & Finish Gantry)
     this.dynRaceCp = null;
     if (course.race) {
       const cpGrp = new T.Group();
@@ -1461,49 +1425,9 @@ export class View3D {
       this.dynDragTree = { bulbs };
     }
 
-    this.dynStuntRings = [];
-    if (course.stunt?.rings) {
-      for (const rg of course.stunt.rings) {
-        const rMat = new T.MeshStandardMaterial({
-          color: "#d5fc61",
-          emissive: "#a4e629",
-          emissiveIntensity: 0.65,
-          roughness: 0.35,
-        });
-        this.savedMaterials.push(rMat);
-        const torus = new T.Mesh(new T.TorusGeometry(rg.r, 0.22, 10, 28), rMat);
-        torus.position.set(rg.x, rg.y, rg.z);
-        scene.add(torus);
-        this.dynStuntRings.push({ id: rg.id, torus, rMat });
-      }
-    }
+        
 
-    this.dynDeliveryBeacon = null;
-    if (course.delivery) {
-      const bg = new T.Group();
-      const bMat = new T.MeshBasicMaterial({
-        color: "#4fe0e8",
-        transparent: true,
-        opacity: 0.72,
-        side: T.DoubleSide,
-      });
-      const cylMat = new T.MeshBasicMaterial({
-        color: "#4fe0e8",
-        transparent: true,
-        opacity: 0.2,
-        side: T.DoubleSide,
-        depthWrite: false,
-      });
-      this.savedMaterials.push(bMat, cylMat);
-      const ring = new T.Mesh(new T.RingGeometry(2.6, 3.4, 28), bMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.06;
-      const beamCyl = new T.Mesh(new T.CylinderGeometry(2.8, 2.8, 7.5, 24, 1, true), cylMat);
-      beamCyl.position.y = 3.75;
-      bg.add(ring, beamCyl);
-      scene.add(bg);
-      this.dynDeliveryBeacon = { bg, bMat, cylMat };
-    }
+        
 
     // Dynamic world props collections
     this.dynButtons = (course.buttons || []).map((b) => {
@@ -1781,6 +1705,8 @@ export class View3D {
     this.dynGhost.vehicle.visible = false;
     scene.add(this.dynGhost.vehicle);
     this.ghostSamples = Array.isArray(opts.ghost) && opts.ghost.length > 1 ? opts.ghost : null;
+    this.demo = Boolean(opts.demo);
+    this.demoClock = 0;
 
     this.isNight = isNight;
     this.isFog = isFog;
@@ -1976,15 +1902,13 @@ export class View3D {
         this.dynWash ||
         this.dynRaceCp ||
         this.dynDragTree ||
-        this.dynStuntRings.length ||
-        this.dynDeliveryBeacon ||
         drive.countdown > 0 ||
         this.rainMesh ||
         this.carLights?.strobe ||
         drive.turnSignal ||
         drive.hazard ||
         drive.health <= 3 ||
-        (this.ghostSamples && drive.moved) ||
+        (this.ghostSamples && (drive.moved || this.demo)) ||
         drive.elevators.some((e) => e.state === "moving") ||
         drive.gates.some((g) => g.open > 0 && g.open < 1),
     );
@@ -2019,7 +1943,7 @@ export class View3D {
     );
     this.fx.guide(
       drive,
-      drive.mode === "park" && !drive.isEndless && drive.status === "run"
+      drive.mode === "park" && drive.status === "run"
         ? drive.activeTarget?.() || this.course.goal
         : null,
       this.reducedMotion ? 0 : this.clock,
@@ -2313,10 +2237,13 @@ export class View3D {
     }
 
     // Ghost replay interpolation
-    if (this.dynGhost && this.ghostSamples && this.ghostSamples.length > 1 && drive.moved) {
+    // A demonstration loops on its own clock until the player has driven away from the start.
+    const demo = this.demo && Math.hypot(drive.x, drive.z) < 6;
+    if (demo) this.demoClock += dt;
+    if (this.dynGhost && this.ghostSamples && this.ghostSamples.length > 1 && (this.demo ? demo : drive.moved)) {
       this.dynGhost.vehicle.visible = true;
       const samples = this.ghostSamples;
-      const tNow = drive.time;
+      const tNow = demo ? this.demoClock % (samples[samples.length - 1][0] + 1.5) : drive.time;
       let idx = 0;
       while (idx < samples.length - 1 && samples[idx + 1][0] < tNow) idx++;
       const a = samples[idx];
@@ -2486,7 +2413,7 @@ export class View3D {
       }
     }
 
-    // Sync Simulation Hub dynamic visuals (Race checkpoint, Start Gantry lights, Drag lights, Stunt rings, Delivery beacon)
+    // Sync Simulation Hub dynamic visuals (Race checkpoint, Start Gantry lights, Drag lights)
     if (this.dynRaceCp && drive.race) {
       const cp = drive.race.checkpoints[drive.race.cpIndex];
       if (cp) {
@@ -2512,28 +2439,8 @@ export class View3D {
         bMat.emissiveIntensity = i === litIdx ? 3.2 : i < litIdx && litIdx < 3 ? 0.6 : 0.06;
       });
     }
-    if (this.dynStuntRings.length && drive.stunt) {
-      for (const sr of this.dynStuntRings) {
-        const st = drive.stunt.rings.find((r) => r.id === sr.id);
-        if (!st) continue;
-        sr.torus.rotation.y = this.clock * 0.9;
-        const ready = st.cooldown <= 0;
-        sr.rMat.emissiveIntensity = ready ? 0.65 + Math.sin(this.clock * 4) * 0.22 : 0.08;
-        sr.rMat.color.set(ready ? "#d5fc61" : "#4b5450");
-      }
-    }
-    if (this.dynDeliveryBeacon && drive.delivery) {
-      const tgt = drive.activeTarget();
-      if (tgt) {
-        this.dynDeliveryBeacon.bg.visible = true;
-        this.dynDeliveryBeacon.bg.position.set(tgt.x, 0, tgt.z);
-        this.dynDeliveryBeacon.bMat.color.set(tgt.color || "#4fe0e8");
-        this.dynDeliveryBeacon.cylMat.color.set(tgt.color || "#4fe0e8");
-        this.dynDeliveryBeacon.bMat.opacity = 0.65 + Math.sin(this.clock * 5) * 0.2;
-      } else {
-        this.dynDeliveryBeacon.bg.visible = false;
-      }
-    }
+    
+    
 
     if (this.blob) {
       this.blob.position.y = Math.min(0.028, drive.groundY - drive.y + 0.028);
@@ -2673,7 +2580,7 @@ export class View3D {
       const free = Boolean(this.course.mode && this.course.mode !== "park");
       // Look down the road ahead in driving modes, toward the bay when parking.
       const dir = drive.v < -0.2 ? -1 : 1;
-      const goal = free && !drive.delivery
+      const goal = free
         ? { x: drive.x + Math.sin(drive.h) * 11 * dir, z: drive.z + Math.cos(drive.h) * 11 * dir }
         : (drive.activeTarget?.() || this.course.goal);
       const dx = goal.x - drive.x,
@@ -2997,25 +2904,8 @@ export class View2D {
         p.stroke();
       }
     }
-    if (d.stunt) {
-      for (const rg of d.stunt.rings) {
-        p.strokeStyle = rg.cooldown > 0 ? "#4e5652" : "#d5fc61";
-        p.lineWidth = 0.35;
-        p.beginPath();
-        p.arc(rg.x, rg.z, rg.r, 0, Math.PI * 2);
-        p.stroke();
-      }
-    }
-    if (d.delivery) {
-      const tgt = d.activeTarget();
-      if (tgt) {
-        p.strokeStyle = tgt.color || "#4fe0e8";
-        p.lineWidth = 0.45;
-        p.beginPath();
-        p.arc(tgt.x, tgt.z, tgt.r || 3.4, 0, Math.PI * 2);
-        p.stroke();
-      }
-    }
+    
+    
     if (d.trailer) {
       p.save();
       p.translate(d.trailer.x, d.trailer.z);

@@ -1,3 +1,4 @@
+import { newRunner, stepDrag } from "./drag.js";
 import { CARS, clamp } from "./course.js";
 import { initRaceRacerState, stepRaceAI } from "./race_ai.js";
 
@@ -158,7 +159,6 @@ export class Drive {
     this.course = course;
     this.car = car;
     this.mode = course.mode || "park";
-    this.isEndless = Boolean(course.isTestTrack || course.isFreeRoam);
     this.mass = CAR_MASS[car.model] || 1500;
     this.onEvent = typeof onEvent === "function" ? onEvent : () => {};
     this.weather = course.weather || "clear";
@@ -533,46 +533,13 @@ export class Drive {
       this.race = null;
     }
 
-    if (course.drag) {
-      this.drag = {
-        startZ: course.drag.startZ ?? 0,
-        finishZ: course.drag.finishZ ?? -240,
-        distance: course.drag.distance ?? 240,
-        runTime: 0,
-        finishedByRival: false,
-        rivalTime: null,
-      };
-    } else {
-      this.drag = null;
+    this.drag = course.drag
+      ? { race: course.drag.race, finishZ: course.drag.finishZ, distance: course.drag.distance, runTime: 0, me: newRunner(), rival: newRunner(), prevShift: false, prevNitro: false }
+      : null;
+    if (this.drag) {
+      this.drag.me.nitro = this.drag.rival.nitro = course.drag.race.nitro || 0;
+      this.nitro = this.drag.me.nitro ? 1 : 0;
     }
-
-    if (course.stunt) {
-      this.stunt = {
-        score: 0,
-        airTime: 0,
-        bestJumpAir: 0,
-        curJumpAir: 0,
-        ringsCleared: 0,
-        rings: (course.stunt.rings || []).map((r) => ({ ...r, cooldown: 0 })),
-      };
-    } else {
-      this.stunt = null;
-    }
-
-    if (course.delivery) {
-      this.delivery = {
-        jobType: course.delivery.jobType || "taxi",
-        jobs: (course.delivery.jobs || []).map((j) => ({ ...j })),
-        jobIndex: 0,
-        phase: "pickup",
-        hold: 0,
-        earnings: 0,
-      };
-    } else {
-      this.delivery = null;
-    }
-
-    this.sensorData = this.computeSensors();
   }
 
   activeTarget() {
@@ -581,21 +548,6 @@ export class Drive {
     }
     if (this.drag) {
       return { x: this.x, z: this.drag.finishZ, r: 6 };
-    }
-    if (this.delivery) {
-      const job = this.delivery.jobs[this.delivery.jobIndex];
-      if (job) {
-        const tgt = this.delivery.phase === "pickup" ? job.pickup : job.dropoff;
-        return {
-          ...tgt,
-          color:
-            this.delivery.phase === "pickup"
-              ? this.delivery.jobType === "cargo"
-                ? "#f5b832"
-                : "#4fe0e8"
-              : "#a8f752",
-        };
-      }
     }
     return this.course.goal;
   }
@@ -1540,18 +1492,6 @@ export class Drive {
       const rem = Math.max(0, Math.round(this.z - this.drag.finishZ));
       return `DRAG: KALAN ${rem} M · TEPE ${Math.round(this.maxSpeedKmh)} KM/SA`;
     }
-    if (this.stunt) {
-      return `AKROBASI: ${Math.round(this.stunt.score)} PT · HAVA ${this.stunt.airTime.toFixed(1).replace(".", ",")}s`;
-    }
-    if (this.mode === "city") {
-      return `ŞEHİR KEŞFİ: ${Math.round(this.distanceDriven)} M · ${Math.round(this.driftDistance)} M DRİFT`;
-    }
-    if (this.delivery) {
-      const done = this.delivery.jobIndex;
-      const tot = this.delivery.jobs.length;
-      const lbl = this.delivery.jobType === "cargo" ? "KARGO" : "TAKSİ";
-      return `${lbl}: ${done}/${tot} · KAZANÇ +${this.delivery.earnings}`;
-    }
     if (this.valetPoints.length) {
       const done = this.valetPoints.filter((v) => v.done).length;
       if (done < this.valetPoints.length)
@@ -1644,6 +1584,7 @@ export class Drive {
 
   step(dt, keys) {
     if (this.status !== "run") return;
+    if (this.drag) return stepDrag(this, dt, keys);
     const car = this.car;
     this.blinkTimer += dt;
 
@@ -2262,7 +2203,7 @@ export class Drive {
         this.vy = 0;
         this.airborne = false;
         if (this.cooldown <= 0) {
-          const nonFatal = this.isEndless || this.mode === "race";
+          const nonFatal = this.mode === "race";
           this.health = nonFatal ? Math.max(1, this.health - 1) : this.health - 1;
           this.cooldown = 1.2;
           this.onEvent("hit", { id: "water" });
@@ -3007,7 +2948,7 @@ export class Drive {
 
     const impactDmgThreshold = this.mode === "park" ? 0.35 : 2.8;
     if (hit !== null && !this.contacts.has(hit) && this.cooldown <= 0 && maxImpactSpeed > impactDmgThreshold) {
-      const nonFatal = this.isEndless || this.mode === "race";
+      const nonFatal = this.mode === "race";
       this.health = nonFatal ? Math.max(1, this.health - 1) : this.health - 1;
       this.cooldown = 1.25;
       this.hits.set(hit, this.time);
@@ -3371,7 +3312,7 @@ export class Drive {
     this._lastStepV = this.v;
     this._lastStepH = this.h;
 
-    // 11. Hub Mode Progression (Race, Drag, Stunt, Taxi/Cargo)
+    // 11. Race progression (drag has its own step in drag.js)
     if (this.race) {
       const r = this.race;
       const cp = r.checkpoints[r.cpIndex];
@@ -3381,16 +3322,12 @@ export class Drive {
         if (cp.isFinish) {
           if (r.lap >= r.totalLaps) {
             this.status = "won";
-            const stars = r.rank === 1 ? 3 : r.rank === 2 ? 2 : 1;
-            const reward = 140 + (5 - r.rank) * 75;
-            this.onEvent("finish", {
-              win: true,
-              stars,
-              reward,
-              mode: "race",
-              rank: r.rank,
-              totalRacers: r.totalRacers,
-            });
+            // 1★ podium, 2★ win, 3★ win inside par.
+            const stars = r.rank === 1 ? (this.time <= (this.course.par || 0) ? 3 : 2) : r.rank <= 3 ? 1 : 0;
+            const n = (this.course.race.trackIndex || 1) - 1;
+            const rank = Math.min(4, r.rank);
+            const reward = [250, 150, 90, 40][rank - 1] + [80, 40, 20, 0][rank - 1] * n;
+            this.onEvent("finish", { win: rank <= 3, stars, reward, mode: "race", trackId: this.course.trackId, time: this.time, rank: r.rank, totalRacers: r.totalRacers });
             return;
           }
           r.lap++;
@@ -3432,116 +3369,15 @@ export class Drive {
       return;
     }
 
-    if (this.drag) {
-      const dg = this.drag;
-      if (this.countdown <= 0) dg.runTime += dt;
-      const rival = this.traffic.find((t) => t.isRacer);
-      if (rival && rival.z <= dg.finishZ && !dg.finishedByRival) {
-        dg.finishedByRival = true;
-        dg.rivalTime = dg.runTime;
-      }
-      if (this.z <= dg.finishZ) {
-        const wonDrag = !dg.finishedByRival;
-        this.status = wonDrag ? "won" : "lost";
-        this.onEvent("finish", {
-          win: wonDrag,
-          stars: wonDrag ? 3 : 1,
-          reward: wonDrag ? 240 : 95,
-          mode: "drag",
-          dragTime: dg.runTime,
-          maxSpeedKmh: Math.round(this.maxSpeedKmh),
-        });
-      }
-      return;
-    }
-
-    if (this.stunt) {
-      const st = this.stunt;
-      if (this.airborne) {
-        st.airTime += dt;
-        st.curJumpAir += dt;
-        st.score += 140 * dt;
-      } else if (st.curJumpAir > 0.35) {
-        st.bestJumpAir = Math.max(st.bestJumpAir, st.curJumpAir);
-        st.score += Math.round(st.curJumpAir * 180);
-        st.curJumpAir = 0;
-      } else {
-        st.curJumpAir = 0;
-      }
-      if (this.driftIntensity > 0.34 && !this.airborne) {
-        st.score += Math.hypot(this.vx, this.vz) * 42 * dt;
-      }
-      for (const ring of st.rings) {
-        if (ring.cooldown > 0) ring.cooldown = Math.max(0, ring.cooldown - dt);
-        else if (
-          Math.hypot(this.x - ring.x, this.z - ring.z) <= ring.r + 0.9 &&
-          Math.abs(this.y + 0.7 - ring.y) <= ring.r + 1.4
-        ) {
-          ring.cooldown = 7.0;
-          st.score += ring.pts;
-          st.ringsCleared++;
-          this.onEvent("sfx", { kind: "pop" });
-        }
-      }
-      return;
-    }
-
-    if (this.delivery) {
-      const dl = this.delivery;
-      const job = dl.jobs[dl.jobIndex];
-      if (!job) return;
-      const tgt = dl.phase === "pickup" ? job.pickup : job.dropoff;
-      const nearTgt =
-        Math.hypot(this.x - tgt.x, this.z - tgt.z) <= tgt.r &&
-        Math.abs(this.v) < 3.4;
-      if (nearTgt) {
-        dl.hold += dt;
-        if (dl.hold >= 0.32) {
-          dl.hold = 0;
-          if (dl.phase === "pickup") {
-            dl.phase = "dropoff";
-            this.onEvent("sfx", { kind: "pop" });
-            this.onEvent("deliveryUpdate", { phase: "dropoff", job });
-          } else {
-            dl.earnings += job.fare;
-            dl.jobIndex++;
-            this.onEvent("sfx", { kind: "charge" });
-            if (dl.jobIndex >= dl.jobs.length) {
-              this.status = "won";
-              const stars = this.health === 5 ? 3 : this.health >= 3 ? 2 : 1;
-              const reward = dl.earnings + stars * 40;
-              this.onEvent("finish", {
-                win: true,
-                stars,
-                reward,
-                mode: "taxi",
-                jobType: dl.jobType,
-                deliveries: dl.jobs.length,
-              });
-              return;
-            }
-            dl.phase = "pickup";
-            this.onEvent("deliveryUpdate", {
-              phase: "pickup",
-              job: dl.jobs[dl.jobIndex],
-            });
-          }
-        }
-      } else {
-        dl.hold = 0;
-      }
-      return;
-    }
-
     // 12. Parking Goal Detection (skips win completion in endless modes)
-    if (this.isEndless || this.mode !== "park") return;
+    if (this.mode !== "park") return;
     const g = this.course.goal,
       cc = Math.cos(g.h),
       ss = Math.sin(g.h);
     this.near =
       Math.hypot(this.x - g.x, this.z - g.z) < Math.max(5.7, (g.length || 7) * 0.58) &&
       Math.abs(this.y - (g.y || 0)) < 0.9;
-    this.aligned = Math.abs(Math.sin(this.h - g.h)) < 0.41;
+    this.aligned = g.oneWay ? Math.cos(this.h - g.h) > 0.916 : Math.abs(Math.sin(this.h - g.h)) < 0.41;
     this.inside =
       this.near &&
       Math.abs(this.y - (g.y || 0)) < 0.58 &&
@@ -3582,12 +3418,16 @@ export class Drive {
       this.vz = 0;
       this.vLat = 0;
       this.status = "won";
-      const stars =
-        this.health >= this.maxHealth ? 3 : this.health >= 3 ? 2 : 1;
+      const clean = this.hits.size === 0 && this.health >= this.maxHealth;
+      const inPar = this.time <= (this.course.par || 60);
+      const stars = 1 + (clean ? 1 : 0) + (inPar ? 1 : 0);
       this.onEvent("finish", {
         win: true,
         stars,
-        reward: 55 + stars * 30 + this.course.i * 12,
+        clean,
+        inPar,
+        time: this.time,
+        reward: 40 + stars * 25 + (this.course.campaign ? this.course.i * 6 : 0),
       });
     }
   }
@@ -3607,25 +3447,6 @@ export class Drive {
     if (this.drag) {
       const rem = Math.max(0, Math.round(this.z - this.drag.finishZ));
       return `Tam gaz! Bitişe ${rem} m kaldı · Tepe hız ${Math.round(this.maxSpeedKmh)} km/sa`;
-    }
-    if (this.stunt) {
-      return "Rampalardan fırlayarak çemberlerden geç, drift at veya istediğin an bitir!";
-    }
-    if (this.mode === "city") {
-      return "Şehirde serbest dolaş, trafik kurallarına göz at ve korna (H) ile yol iste.";
-    }
-    if (this.delivery) {
-      const dl = this.delivery;
-      const job = dl.jobs[dl.jobIndex];
-      if (job) {
-        if (dl.phase === "pickup") {
-          return `${dl.jobType === "cargo" ? "Kargo alım" : "Yolcu alım"}: ${job.pickup.label} noktasına git ve yavaşla.`;
-        }
-        return `Teslimat (${dl.jobIndex + 1}/${dl.jobs.length}): ${job.dropoff.label} durağına bırak (+${job.fare}).`;
-      }
-    }
-    if (this.course.isTestTrack) {
-      return "Test pisti açık! Drift yap, rampadan atla veya hava durumunu değiştir.";
     }
     if (this.simGear && this.gearSelect === "P" && !this.inside) {
       return "Hareket için vitesi D (ileri) veya R (geri) konumuna al (Q / E).";

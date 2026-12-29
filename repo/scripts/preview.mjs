@@ -1,6 +1,6 @@
 // Contact-sheet renderer for vehicles, trailers and in-game world views.
 //   node scripts/preview.mjs cars  out.png [id,id,...]
-//   node scripts/preview.mjs world out.png [spec,spec,...]   spec = courseIndex[:camMode] | drag | stunt | city | taxi | race[:track]
+//   node scripts/preview.mjs world out.png [spec,spec,...]   spec = courseIndex[:camMode] | drag[:race] | race[:track]
 // Needs Playwright + Chromium outside the project: set PLAYWRIGHT_DIR to a folder whose node_modules has `playwright`.
 import { build } from "esbuild";
 import { createRequire } from "node:module";
@@ -111,10 +111,7 @@ window.world = async (specs) => {
   for (const s of specs) {
     const [key, arg, carId, extra] = s.split(":");
     let course, camMode = Number(arg || 0), car = CARS.find((c) => c.id === carId) || CARS[0];
-    if (key === "drag") course = Modes.makeDragCourse("clear", 22);
-    else if (key === "stunt") course = Modes.makeStuntCourse("clear");
-    else if (key === "city") course = Modes.makeCityCourse("clear");
-    else if (key === "taxi") course = Modes.makeDeliveryCourse("taxi", "clear");
+    if (key === "drag") course = Modes.makeDragCourse(Modes.DRAG_RACES[Number(arg || 0)].id);
     else if (key === "race") { course = Modes.makeRaceCourse(Modes.RACE_TRACKS[Number(arg || 0)].id); camMode = 0; }
     else course = courses[Number(key)];
     if (!course) continue;
