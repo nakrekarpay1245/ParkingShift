@@ -5,7 +5,7 @@ import { facingState, FACING_TEXT } from "./facing.js";
 import { hasNitro } from "./tuning.js";
 import { icon } from "./icons.js";
 import { SHIFT_PERFECT, SHIFT_GOOD, launchZone, inLaunchZone } from "./drag.js";
-import { S, CAMS, WEATHER, MECH, markSeen, pad } from "./state.js";
+import { S, CAMS, MECH, markSeen, pad } from "./state.js";
 import { ib, comma } from "./screens.js";
 
 const $ = (s) => document.querySelector(s);
@@ -39,6 +39,7 @@ export function hudMarkup(c, car) {
   ].join("");
   return `<section class="screen game" id="gameframe" aria-label="${c.name}">
   <div class="viewport" id="viewport"></div>
+  <div class="rush" id="rush" hidden aria-hidden="true"></div>
   <div class="hud">
     <div class="hud-tl"><div class="row">${ib("pause", "Duraklat (Esc)", 'data-action="pause"')}${ib("retry", "Yeniden başlat (R)", 'data-action="retry"', "retry")}</div>
       ${isRace ? `<canvas id="race-minimap" width="160" height="114" aria-label="Pist haritası"></canvas>` : ""}</div>
@@ -167,7 +168,7 @@ export function updateHud(d) {
   $("#btn-hazard")?.classList.toggle("on", Boolean(d.hazard));
   $("#btn-lights")?.classList.toggle("on", Boolean(d.highBeam && d.car.lights > 0));
   $("#gameframe").classList.toggle("nitro-on", Boolean(d.nitroActive));
-  if (d.race) {
+  if (d.race && $("#nitro-fill")) {
     $("#nitro-fill").style.width = `${Math.round((d.nitro || 0) * 100)}%`;
     $("#nitro-hud").classList.toggle("firing", Boolean(d.nitroActive));
     $('[data-touch="nitro"]')?.classList.toggle("empty", (d.nitro || 0) < 0.05);
@@ -291,7 +292,7 @@ const LESSONS = [
   ["stop", (d) => d.mode === "park" && d.near, (d) => d.park > 0.45, '[data-touch="down"]', ["S", "↓"], "park"],
   ["reverse", (d) => d.course.reverse && d.mode === "park", (d) => d.v < -0.8, '[data-touch="down"]', ["S", "↓"], "reverse"],
   ["gears", (d) => d.simGear && d.gearSelect === "P", (d) => d.gearSelect !== "P", ".shifter", ["Q", "E"], "gears"],
-  ["nitro", (d) => d.race && !d.countdown && d.nitro > 0.25, (d) => d.nitroActive, '[data-touch="nitro"]', ["Shift"], "nitro"],
+  ["nitro", (d) => d.hasNitro && !d.countdown && d.nitro > 0.25, (d) => d.nitroActive, '[data-touch="nitro"]', ["Shift"], "nitro"],
   ["drift", (d) => d.race && Math.abs(d.v) > 9, (d) => d.driftIntensity > 0.4, '[data-touch="brake"]', ["Boşluk"], "tire"],
   ["race-brake", (d) => d.race && Math.abs(d.v) > 17 && d.course.race.compiled.sampleAtS(d.course.race.compiled.queryXZ(d.x, d.z, d.splineIdx).s + 38).curvature > 0.025, (d, k) => k.down, '[data-touch="down"]', ["S", "↓"], "brake"],
   ["drag-rev", (d) => d.drag && d.countdown > 0, null, '[data-touch="up"]', ["Boşluk", "W"], "accel"],

@@ -386,8 +386,6 @@ export const RACE_TRACKS = RACE_TRACK_DEFS.map((d) => {
   };
 });
 
-export const RACE_SPEED_MULT = 2.65;
-
 export function buildRaceCourse(
   trackId = "coastal_sprint",
   weather = null,

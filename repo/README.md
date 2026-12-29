@@ -4,12 +4,12 @@ Türkçe arayüzlü, tek oyunculu, tarayıcıda çalışan arcade park ve sürü
 
 ## Hemen oyna
 
-**PARKSHIFT.html** dosyasını güncel bir tarayıcıda aç. Kurulum, internet veya sunucu gerekmez. itch.io için dosyayı `index.html` adıyla ZIP içine koyman yeterlidir.
+**PARKSHIFT.html** dosyasını güncel bir tarayıcıda aç. Kurulum, internet veya sunucu gerekmez. itch.io için dosyayı `index.html` adıyla ZIP içine koyman yeterlidir. Telefonda hem dikey hem yatay oynanır. Ses, ilk dokunuş veya tuşla açılır (tarayıcı kuralı).
 
 ## İçerik
 
 - **Park:** 4 bölümde 33 elle tasarlanmış parkur (`docs/LEVELS.md`).
-- **Yarış:** 5 pist; rakiplerin hızı sabittir, oyuncunun aracına göre değişmez.
+- **Yarış:** 5 pist; rakiplerin hızı sabittir, oyuncunun aracına göre değişmez. Nitro yalnızca 2. seviye ve üstü, ağır olmayan araçlarda vardır.
 - **Drag:** kalkış devri, vites zamanlaması ve nitro üzerine 10 düello.
 - **54 araç**, boya, jant, spoyler ve dört yükseltme. Uzunluğu 5,2 m veya genişliği 2,06 m üstündeki araçlar kariyer park parkurlarına sığmaz; oyun Volt RS ile devam eder.
 - Parkur editörü, günlük görevler, başarımlar, hayalet tur, 6 kamera.
@@ -19,7 +19,7 @@ Türkçe arayüzlü, tek oyunculu, tarayıcıda çalışan arcade park ve sürü
 Aracın tamamını park kutusunun içine, kutunun uzun kenarına yaklaşık paralel (±24°) al ve yaklaşık bir saniye hareketsiz kal. Kutuya yaklaşınca:
 
 - Zemin çerçevesi renk değiştirir (sarı → turuncu → yeşil) ve doğrulama ilerledikçe dolar.
-- Ekranda **köşe sayısı, açı ve hız** ayrı ayrı gösterilir.
+- Ekranda **köşe sayısı, açı ve hız** ayrı ayrı gösterilir; araç kutuya tam girince kısa bir ses duyulur.
 - Hedef uzaktayken aracın önündeki ok yönü gösterir.
 
 ## Yıldız ve ekonomi
@@ -48,13 +48,26 @@ Aracın tamamını park kutusunun içine, kutunun uzun kenarına yaklaşık para
 
 Dokunmatik cihazlarda ekran pedalları görünür; klavye kullanılınca pedallar gizlenir ve tuş ipuçları gösterilir. Arayüz kuralları için `docs/UI.md` dosyasına bak.
 
+## Ses ve müzik
+
+Tamamı Web Audio ile çalışma anında üretilir; ses dosyası yoktur.
+
+- **Motor:** her araç ailesinin kendi sesi (karting, V8, dizel, traktör, elektrikli…), vites geçişleri, turbo / egzoz patlamaları, havalı fren, ağır araçlarda geri vites uyarısı.
+- **Yol:** asfalt, ıslak zemin ve kar; lastik çığlığı, rüzgâr, yağmur, nitro.
+- **Olaylar:** koni / duvar / araç / su çarpmaları, araca göre korna, park sensörü, geri sayım, yıldız ve kredi, garaj alışverişi, arayüz.
+- **Bölge ambiyansı:** pazar, liman, sanayi, lunapark, sahil, karlı tepe; gece ve yağmur ekleri.
+- **Müzik:** menü, park, yarış, drag, kazanma ve kaybetme temaları; yumuşak geçişli, önemli sesler sırasında kısılır.
+
 ## Ayarlar ve erişilebilirlik
 
-Ses efektleri ve müzik ayrı açılıp kapanır; ana ses ve müzik düzeyi ayrı ayarlanır. **Hareketi azalt** sarsıntı, konfeti ve arayüz animasyonlarını kapatır (sistem tercihi ilk açılışta dikkate alınır). **Düşük grafik kalitesi** gölgeleri, yüksek piksel oranını ve kenar karartmasını kapatır.
+Ses efektleri ve müzik ayrı açılıp kapanır, ayrı düzey sürgüleri vardır; **Sessiz** ikisini birden susturur. **Hareketi azalt** sarsıntı, kamera tepkileri, konfeti, hız çizgileri ve arayüz animasyonlarını kapatır (sistem tercihi ilk açılışta dikkate alınır). **Düşük grafik** gölgeleri, yüksek piksel oranını, kenar karartmasını ve hız çizgilerini kapatır.
 
 ## Kayıt
 
-Veriler `localStorage` içinde `parkshift.career.v1` anahtarında tutulur (`version: 2`). Eski kampanyanın (sürüm 1) kaydında krediler, araçlar, yükseltmeler, ayarlar ve kendi parkurların korunur; eski ilerleme ve hayaletler silinir.
+Veriler `localStorage` içinde `parkshift.career.v1` anahtarında tutulur (`version: 2`).
+
+- Eski kampanyanın (sürüm 1) kaydında krediler, araçlar, yükseltmeler, ayarlar ve kendi parkurların korunur; eski ilerleme ve hayaletler silinir.
+- Yeni ses sisteminden önceki kayıtlarda ses düzeyleri aynı yükseklikte kalacak biçimde dönüştürülür ve müzik bir kez açılır.
 
 ## Geliştirme
 
@@ -80,6 +93,8 @@ Bir parkur değiştirildiğinde `solve.mjs` çalıştırılmalıdır; rota bulun
 | `src/routes.js`, `measured.js` | Üretilen rotalar ve ölçülen süreler |
 | `src/app.js`, `state.js`, `screens.js`, `popups.js`, `hud.js` | Akış ve arayüz (bkz. `docs/UI.md`) |
 | `src/drive.js`, `scenery.js`, `world.js` | Fizik ve sahne |
+| `src/vfx.js`, `juice.js` | Parçacıklar, ödül halkaları, ekran efektleri |
+| `src/sound.js`, `audio/` | Ses kapısı; motor, yol, efekt, ambiyans ve müzik sentezi |
 
 ## Varlıklar
 

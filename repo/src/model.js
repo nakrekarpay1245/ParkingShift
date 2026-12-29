@@ -1,6 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { Kit, C, toon, inkMat } from "./art.js";
+import { Kit, C, toon } from "./art.js";
 import { V } from "./designs/base.js";
 import { wheelKit } from "./designs/wheels.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -28,34 +28,6 @@ export function mesh(g, geo, mat, x = 0, y = 0, z = 0) {
 
 export function box(g, w, h, d, x, y, z, mat) {
   return mesh(g, new T.BoxGeometry(w, h, d), mat, x, y, z);
-}
-
-export function bevelBox(g, w, h, d, x, y, z, mat, r = 0.04, bev = 0.025) {
-  const cr = Math.min(r, w * 0.28, h * 0.28);
-  const b = Math.min(bev, cr * 0.85, d * 0.18);
-  const hw = Math.max(0.01, w * 0.5 - b);
-  const hh = Math.max(0.01, h * 0.5 - b);
-  const rad = Math.min(cr, hw * 0.85, hh * 0.85);
-  const s = new T.Shape();
-  s.moveTo(-hw + rad, -hh);
-  s.lineTo(hw - rad, -hh);
-  s.quadraticCurveTo(hw, -hh, hw, -hh + rad);
-  s.lineTo(hw, hh - rad);
-  s.quadraticCurveTo(hw, hh, hw - rad, hh);
-  s.lineTo(-hw + rad, hh);
-  s.quadraticCurveTo(-hw, hh, -hw, hh - rad);
-  s.lineTo(-hw, -hh + rad);
-  s.quadraticCurveTo(-hw, -hh, -hw + rad, -hh);
-  const geo = new T.ExtrudeGeometry(s, {
-    depth: Math.max(0.02, d - b * 2),
-    bevelEnabled: b > 0.002,
-    bevelThickness: b,
-    bevelSize: b,
-    bevelSegments: 2,
-    curveSegments: 3,
-  });
-  geo.center();
-  return mesh(g, geo, mat, x, y, z);
 }
 
 export function cyl(g, rt, rb, h, n, x, y, z, mat) {

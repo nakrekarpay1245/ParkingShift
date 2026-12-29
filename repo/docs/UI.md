@@ -28,8 +28,7 @@ Buttons are chunky tiles that sink when pressed. Panels are cream cardboard. Pic
 ## Motion and sound
 
 Press: sink 5 px. Open: spring in (`cubic-bezier(.3,1.5,.5,1)`). Close: quick drop. Reward: stars stamp one by one,
-coins count up, confetti in the world. Failure / locked: wiggle. Sounds use the existing `Sound.fx` set
-(`tap`, `pop`, `star`, `coin`, `gate`, `win`, `lost`). "Hareketi azalt" removes all of it (`html.reduce-motion`).
+coins count up, confetti in the world. Failure / locked: wiggle. Sounds are named in `src/audio/sfx.js` and played through `sound.fx(name)`; a button that has its own sound does not also click (`clickSound` in `src/app.js`). "Hareketi azalt" removes all motion (`html.reduce-motion`); sound has its own switches.
 
 ## Rules
 
@@ -59,7 +58,7 @@ Before that the garage is still reachable through any mode screen or the pause m
 | Quick car | owned cars (all in free test), link to garage |
 | HUD | pause, retry, camera ×6, fullscreen, horn, lights, left/right signal, hazard, weather cycle, finish session, manual P-R-N-D, creep gear, nitro, mouse nitro, drag up-shift pad, health, timer, drag rev bar, speed, gear, distance, score, position, lap, minimap, sensors, backup camera, ghost, objectives, countdown, drift |
 | Popups | pause, result (park / other modes / defeat), achievements, precision, replay reward, settings, reset confirm, help, quests + claim, records, buy confirm |
-| Settings | sfx, music, two volumes, reduced motion, low graphics, wide camera, manual gears, backup camera, ghost, free test (unlock all), reset |
+| Settings | sfx, music, mute, two volumes, reduced motion, low graphics, wide camera, manual gears, backup camera, ghost, free test (unlock all), reset |
 | Controls | WASD/arrows, Space, R, Esc/P, C/V/1–6, F/Shift, Shift/X/N/E nitro, Q/E gears, Z/X/B signals, H, L, Enter, `?autostart=1` |
 
 ## Onboarding

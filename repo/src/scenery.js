@@ -994,6 +994,7 @@ export class View3D {
     this.lastCamMode = -1;
     this.clock = 0;
     this.shake = 0;
+    this.punch = 0;
     this.savedMaterials = [];
     this.carLights = null;
     this.quality = "high";
@@ -1015,8 +1016,17 @@ export class View3D {
     this.idle = 0;
     this.resetCam = true;
   }
-  celebrate(x, y, z) {
-    if (!this.reducedMotion) this.fx?.confetti(x, y, z);
+  /** A short camera reaction: nitro, landing, a good gear change. */
+  kick(strength) {
+    if (this.reducedMotion) return;
+    this.punch = Math.max(this.punch || 0, strength);
+    this.idle = 0;
+  }
+  celebrate(x, y, z, goal = null) {
+    if (!this.reducedMotion) {
+      this.fx?.confetti(x, y, z);
+      if (goal) this.fx?.success(goal.x, goal.y || 0, goal.z);
+    }
     this.idle = 0;
   }
   disposeLevel() {
@@ -1851,6 +1861,7 @@ export class View3D {
     this.blob.receiveShadow = false;
     this.resetCam = true;
     this.shake = 0;
+    this.punch = 0;
     this.resize();
   }
   updateCones(drive) {
@@ -1878,7 +1889,7 @@ export class View3D {
   }
   render(drive, dt, camMode = 0) {
     if (!this.width || !this.scene) return;
-    if (!this.fx) this.fx = new Effects(this.scene, this.course, this.quality);
+    if (!this.fx) this.fx = new Effects(this.scene, this.course, this.quality || (isSoftwareGl ? "low" : "high"));
     const mode = typeof camMode === "number" ? camMode : camMode ? 1 : 0;
     const modeChanged = mode !== this.lastCamMode;
     setInkVisible(mode !== 3);
@@ -1920,6 +1931,7 @@ export class View3D {
       Math.abs(drive.suspVy || 0) > 0.01 ||
       Boolean(drive.cargo?.items.some((it) => it.spilled && (Math.abs(it.vx) > 0.04 || Math.abs(it.vy) > 0.04 || Math.abs(it.vz) > 0.04))) ||
       this.shake > 0.001 ||
+      this.punch > 0.001 ||
       this.fx.active ||
       drive.near ||
       Math.abs((this.oldSteer || 0) - drive.steering) > 0.0001
@@ -1930,6 +1942,12 @@ export class View3D {
     this.lastCamMode = mode;
     if (this.idle > 2.8) return;
     this.clock += dt;
+    if (drive.status === "run") {
+      const weather = this.course.weather || "";
+      const kick = this.fx.drive(drive, dt, { wet: /rain/.test(weather), snow: Boolean(this.course.ice), still: this.reducedMotion });
+      if (kick) this.kick(kick);
+    }
+    this.punch = Math.max(0, (this.punch || 0) - dt * 3.2);
     this.fx.update(dt);
     this.fx.bay(
       drive.near && drive.status === "run" && drive.mode === "park"
@@ -2459,7 +2477,7 @@ export class View3D {
       const hoodY = drive.y + carH * 0.88 + (drive.suspY || 0) * 0.5;
       const goalHoodFov = 66 + (drive.nitroActive ? 8 : 0);
       this._hoodFov = (this._hoodFov || 66) + (goalHoodFov - (this._hoodFov || 66)) * (1 - Math.exp(-dt * 8));
-      this.framePerspective(this.hoodCam, this._hoodFov);
+      this.framePerspective(this.hoodCam, this._hoodFov + this.punch * 5);
       this.hoodCam.updateProjectionMatrix();
       this.hoodCam.position.set(camPt.x, hoodY, camPt.z);
       this.hoodCam.lookAt(lookPt.x, drive.y + 0.55 - (drive.slopePitch || 0) * 9, lookPt.z);
@@ -2511,7 +2529,7 @@ export class View3D {
         (this._camPos.distanceToSquared(this._camGoalPos) > 0.0005 ||
           this._camLook.distanceToSquared(this._camGoalLook) > 0.0005);
 
-      this.framePerspective(this.perspCam, this._fov);
+      this.framePerspective(this.perspCam, this._fov + this.punch * 4.5);
       this.perspCam.updateProjectionMatrix();
       this.perspCam.position.copy(this._camPos);
       this.perspCam.position.x += Math.sin(this.clock * 73) * this.shake * 0.14;
@@ -2529,7 +2547,7 @@ export class View3D {
     this.span =
       (this.span || goalSpan) + (goalSpan - (this.span || goalSpan)) * f;
     this._camSettling = !snapCam && (this.look.distanceToSquared(this._camGoalLook) > 0.0005 || Math.abs(this.span - goalSpan) > 0.01);
-    const s = this.span / 2;
+    const s = (this.span * (1 + this.punch * 0.035)) / 2;
     this.cam.left = -s * asp;
     this.cam.right = s * asp;
     this.cam.top = s;
@@ -3282,6 +3300,8 @@ export class GaragePreview {
     this.envRT?.dispose();
     this.scene.clear();
     this.r.dispose();
+    // Browsers keep only about sixteen WebGL contexts alive; give this one back now.
+    this.r.forceContextLoss();
     this.el.remove();
   }
 }

@@ -77,8 +77,8 @@ const slider = (id, ic, label, v, out) =>
 export function settings() {
   const s = S.save.settings;
   return `${head("Ayarlar")}<div class="sheet-scroll">
-  <div class="toggles">${toggle("sfx", "sound", "Ses efektleri")}${toggle("music", "music", "Müzik")}</div>
-  ${slider("volume", "sound", "Ses düzeyi", s.volume, "vol-value")}${slider("music-volume", "music", "Müzik düzeyi", s.musicVolume, "music-value")}
+  <div class="toggles">${toggle("sfx", "sound", "Ses efektleri")}${toggle("music", "music", "Müzik")}${toggle("muted", "sound", "Sessiz")}</div>
+  ${slider("volume", "sound", "Efekt sesi düzeyi", s.volume, "vol-value")}${slider("music-volume", "music", "Müzik düzeyi", s.musicVolume, "music-value")}
   <div class="toggles">${toggle("reducedMotion", "motion", "Hareketi azalt")}${toggle("lowQuality", "leaf", "Düşük grafik")}${toggle("overview", "eye", "Geniş kamera")}${toggle("simGear", "gears", "Manuel vites")}${toggle("backupCam", "camera", "Geri görüş")}${toggle("ghost", "ghost", "Hayalet araç")}
   <button class="toggle" role="switch" aria-checked="${Boolean(S.save.freeplay)}" data-action="freeplay">${icon("lock", 34)}<span>Tüm parkurlar açık (test)</span><i></i></button></div>
   <div class="row">${big("help", "Nasıl oynanır?", "help")}${big("trash", "Kaydı sıfırla", "askReset")}</div></div>`;

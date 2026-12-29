@@ -6,7 +6,6 @@ import {
   isUnlocked,
   unlocked,
   nextCourse,
-  ORDER,
   pruneGhosts,
 } from "./course.js";
 import { PAINT_SWATCHES, RIM_STYLES, UPGRADE_DEFS, ACHIEVEMENTS } from "./tuning.js";
@@ -18,6 +17,7 @@ import { Drive } from "./drive.js";
 import { raceTopSpeed } from "./race_handling.js";
 import { createView, View2D, roadArt, createGaragePreview } from "./scenery.js";
 import { Sound } from "./sound.js";
+import { hornKind } from "./audio/sfx.js";
 import { icon } from "./icons.js";
 import { precisionScore, precisionBonus, careerReward } from "./assist.js";
 import {
@@ -29,13 +29,12 @@ import {
   getMod,
   tunedCar,
   selectedCourse,
-  WEATHER,
-  WEATHER_ORDER,
   CAMS,
   forgetSeen,
 } from "./state.js";
 import * as screens from "./screens.js";
 import * as popups from "./popups.js";
+import { rush, shiftFlash, burst } from "./juice.js";
 import { hudMarkup, hudInsets, resetHud, updateHud as paintHud, updateTach, coachTick, showIntro, drawMinimap, onHoldTick } from "./hud.js";
 
 const $ = (s) => document.querySelector(s),
@@ -86,7 +85,7 @@ function toast(text, ic = "check") {
 }
 const needCoins = (cost) => {
   toast(`${num(cost - S.save.coins)} kredi eksik`, "coin");
-  sound.fx("pop");
+  sound.fx("deny");
   $(".wallet")?.animate?.([{ translate: "-6px" }, { translate: "6px" }, { translate: "0" }], { duration: 220, iterations: 2 });
 };
 
@@ -118,9 +117,18 @@ function checkProgressAchievements() {
   return got;
 }
 
+// Cones are numbered; everything else says what it is.
+const hitKind = (id) => (typeof id === "number" ? "cone" : id === "water" ? "water" : /car|traffic|race|rival/i.test(String(id)) ? "car" : "wall");
+
 function onDrive(type, event) {
   if (type === "sfx") {
-    sound.fx(event.kind);
+    const d = S.drive;
+    let kind = event.kind;
+    if (d?.countdown > 0 && kind === "blink") kind = "count";
+    else if (d?.countdownGoTimer > 0 && kind === "start") kind = "go";
+    else if (d?.mode === "drag" && (kind === "pop" || kind === "star")) return; // voiced by the drag events
+    sound.fx(kind, kind === "horn" ? hornKind(d?.car) : undefined);
+    if (kind === "gear") S.view.kick?.(0.35);
     return;
   }
   if (type === "sensor") {
@@ -136,11 +144,18 @@ function onDrive(type, event) {
     return;
   }
   if (type === "drag") {
+    const shift = { perfect: "shiftPerfect", good: "shiftUp", early: "shiftEarly", shift: "shiftUp" }[event.kind];
+    if (shift) {
+      sound.fx(shift);
+      S.view.kick?.(event.kind === "perfect" ? 1 : 0.55);
+      shiftFlash(event.kind);
+    }
+    else if (event.kind !== "nitro") sound.fx("pop");
     navigator.vibrate?.(event.kind === "perfect" ? 25 : 10);
     return;
   }
   if (type === "hit") {
-    sound.fx("hit", (event.speed || 1) / 6);
+    sound.fx("hit", { kind: hitKind(event.id), power: (event.speed || 1) / 6 });
     S.view.hit(event);
     const f = $("#gameframe");
     f?.classList.add("impact");
@@ -203,12 +218,15 @@ function onDrive(type, event) {
   };
   paused = true;
   clearInput();
+  rush(null);
   toggleDrawer(false);
   $("#coach")?.setAttribute("hidden", "");
   sound.drive(0, false, false);
+  sound.setTrack(event.win ? "win" : "lost");
+  if (event.win && mode === "park") sound.fx("parked");
   sound.fx(event.win ? "win" : "lost");
   if (event.win) {
-    S.view.celebrate?.(S.drive.x, S.drive.y, S.drive.z);
+    S.view.celebrate?.(S.drive.x, S.drive.y, S.drive.z, mode === "park" ? c.goal : null);
     animateFinish();
   }
   S.save.coins += event.reward;
@@ -371,6 +389,7 @@ function leaveGame() {
   flow++;
   closeDialog(false);
   stopLoop();
+  sound.scene(null);
   S.drive = null;
   paused = false;
   S.result = null;
@@ -463,11 +482,13 @@ function startCourseObj(c) {
   lastHud = -1;
   clearInput();
   resetHud();
+  cue = {};
   fitView();
   S.view.resize();
   S.view.render(S.drive, 0.016, getCamMode());
   updateHud(true);
   showIntro(c);
+  sound.scene(c);
   sound.fx("start");
   prevTime = 0;
   acc = 0;
@@ -490,7 +511,7 @@ function launchHubMode(modeId = S.hubMode) {
   const list = race ? RACE_TRACKS : DRAG_RACES;
   const id = race ? S.hub.raceTrackId : S.hub.dragId;
   const lock = (race ? raceLock : dragLock)(S.save, list.findIndex((t) => t.id === id));
-  if (lock) return toast(lock, "lock");
+  if (lock) return sound.fx("deny"), toast(lock, "lock");
   startCourseObj(race ? makeRaceCourse(id) : makeDragCourse(id));
 }
 function retry() {
@@ -559,6 +580,8 @@ function frame(ts) {
   updateHud();
   if (drive.drag) updateTach(drive);
   coachTick(drive, dt, k);
+  cues(drive);
+  rush(drive);
   sound.drive(drive.v, drive.engineGas, drive.status === "run", drive.car, drive.tireSqueal, {
     braking: drive.braking,
     creepMode: drive.creepMode,
@@ -567,10 +590,28 @@ function frame(ts) {
     drift: drive.driftIntensity,
     nitroActive: Boolean(drive.nitroActive),
     countdown: drive.countdown,
+    surface: drive.course.ice ? "snow" : /rain/.test(drive.course.weather || "") ? "wet" : "asphalt",
+    rain: /rain/.test(drive.course.weather || ""),
+    airborne: drive.airborne,
+    ownShifts: drive.mode === "drag" || drive.simGear,
     topScale: drive.mode === "race" ? raceTopSpeed(drive.car.top) / drive.car.top : drive.mode === "park" ? 1 : 2.65,
     dt,
   });
   if (drive.status === "run" && !paused) anim = requestAnimationFrame(frame);
+}
+// Moments the physics does not announce: rolling into the bay, gaining a place, a new lap.
+let cue = {};
+function cues(d) {
+  if (d.mode === "park") {
+    const inside = Boolean(d.inside && d.aligned);
+    if (inside && !cue.inside && d.status === "run") sound.fx("spot");
+    cue.inside = inside;
+  } else if (d.race && !d.countdown) {
+    if (cue.lap && d.race.lap > cue.lap) sound.fx("lap");
+    else if (cue.rank && d.race.rank < cue.rank) sound.fx("overtake");
+    cue.lap = d.race.lap;
+    cue.rank = d.race.rank;
+  }
 }
 function updateHud(force = false) {
   const d = S.drive;
@@ -607,12 +648,20 @@ function celebrateResult() {
       el.textContent = `+${Math.round(r.reward * t * (2 - t))}`;
       if (t < 1) requestAnimationFrame(step);
       else sound.fx("coin");
+      if (t < 1 && now - (step.ticked || 0) > 70) {
+        step.ticked = now;
+        sound.fx("tick");
+      }
     };
     step(start);
   }
   if (!still)
     for (let n = 0; n < (r.stars || 0); n++)
-      setTimeout(() => S.dialog === "result" && S.result === r && sound.fx("star", n * 0.25), 180 + n * 230);
+      setTimeout(() => {
+        if (S.dialog !== "result" || S.result !== r) return;
+        sound.fx("star", n);
+        burst(document.querySelectorAll("#modal .result-stars > *")[n], "var(--mustard)", 10);
+      }, 180 + n * 230);
 }
 
 // ---- Popups ----
@@ -648,13 +697,15 @@ function openModal(type, body, wide = false) {
   o.className = `overlay o-${type}`;
   m.className = `sheet s-${type}${wide ? " wide" : ""}${fresh ? " pop" : ""}`;
   m.innerHTML = body;
-  if (fresh) sound.fx("pop");
+  if (fresh && type !== "result") sound.fx("open");
+  sound.muffle(true);
   const el = $("#modal .play") || $("#modal .btn.go") || $("#modal .btn.yes") || $("#modal button");
   el?.focus({ preventScroll: true });
 }
 function closeDialog(restore = true) {
   const was = S.dialog;
   S.dialog = "";
+  sound.muffle(false);
   $("#root").inert = false;
   if (was) {
     const o = $("#overlay");
@@ -711,7 +762,7 @@ function resultModal() {
 }
 function settingsModal(prepare = true) {
   if (prepare) prepareModal();
-  openModal("settings", popups.settings());
+  openModal("settings", popups.settings(), true);
 }
 function questsModal() {
   prepareModal();
@@ -869,7 +920,7 @@ function act(id) {
         save.car = car.id;
         persist();
         drawPage(false);
-        sound.fx("gate");
+        sound.fx("equip");
         toast(car.name, "car");
       }
       break;
@@ -882,7 +933,7 @@ function act(id) {
       mod.spoiler = !mod.spoiler;
       persist();
       drawPage(false);
-      sound.fx("gate");
+      sound.fx("equip");
       break;
     }
     case "creep":
@@ -907,7 +958,8 @@ function act(id) {
         persist();
         closeDialog();
         drawPage(false);
-        sound.fx("win");
+        sound.fx("buy");
+        burst($("#preview-stage"), "var(--mustard)", 18);
         toast(`${car.name} senin!`, "star");
       }
       break;
@@ -1040,7 +1092,8 @@ const DATA = {
     const got = checkProgressAchievements();
     persist();
     drawPage(false);
-    sound.fx("gate");
+    sound.fx("upgrade");
+    burst($("#preview-stage"), "var(--teal)", 14);
     toast(got.length ? `Başarım: ${got[0].name}` : `${def.name} ${lv + 1}`, got.length ? "trophy" : "up");
   },
   paint(id) {
@@ -1053,7 +1106,8 @@ const DATA = {
     mod.paint = sw.hex;
     persist();
     drawPage(false);
-    sound.fx("pop");
+    sound.fx("spray");
+    burst($("#preview-stage"), sw.hex || "var(--cream)", 14);
   },
   rim(id) {
     const mod = getMod(CARS[S.garageIndex].id);
@@ -1065,7 +1119,7 @@ const DATA = {
     mod.rim = rm.id;
     persist();
     drawPage(false);
-    sound.fx("pop");
+    sound.fx("rim");
   },
   claim(id) {
     const q = S.save.quests.items.find((x) => x.id === id);
@@ -1073,7 +1127,8 @@ const DATA = {
     q.claimed = true;
     S.save.coins += q.reward;
     persist();
-    sound.fx("win");
+    sound.fx("quest");
+    burst(document.querySelector(`[data-claim="${id}"]`), "var(--mustard)", 14);
     toast(`+${q.reward}`, "coin");
     openModal("quests", popups.quests(), true);
   },
@@ -1121,7 +1176,7 @@ const DATA = {
     void b.offsetWidth;
     b.classList.add("shake");
     toast(`Önce ${courses[unlocked(S.save)].num}. parkur`, "lock");
-    sound.fx("pop");
+    sound.fx("deny");
   },
   car(v) {
     sound.stopAudition?.();
@@ -1150,7 +1205,7 @@ const DATA = {
     if (s) s.scrollTop = 0;
   },
   switch(key, b) {
-    if (!["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality"].includes(key)) return;
+    if (!["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality", "muted"].includes(key)) return;
     const s = S.save.settings;
     s[key] = !s[key];
     if (key === "overview") s.cameraMode = s.overview ? 1 : 0;
@@ -1178,6 +1233,14 @@ const inputClass = (touch) => {
   if (S.screen === "game") resizeGame();
 };
 
+// Buttons that make their own noise stay quiet here; the rest get a click that fits what they do.
+function clickSound(b) {
+  const d = b.dataset;
+  if (d.paint || d.rim || d.upgrade || d.claim || d.level || /^(auditionEngine|buyConfirm|equip|testEquip|toggleSpoiler|horn|drawer)$/.test(d.action || "")) return;
+  if (d.switch || d.action === "freeplay") return sound.fx("toggle", b.getAttribute("aria-checked") !== "true");
+  if (d.lcat || d.gtab || d.cat || d.car || d.rtrack || d.rdrag || d.etool || d.cam) return sound.fx("tab");
+  sound.fx(b.classList.contains("back") || d.action === "close" || d.action === "settingsBack" ? "back" : "tap");
+}
 function crash() {
   if ($("#crash")) return;
   const el = document.createElement("div");
@@ -1192,6 +1255,8 @@ function init() {
   root.classList.add(globalThis.matchMedia?.("(pointer: coarse)").matches ? "is-touch" : "is-keys");
   window.addEventListener("error", (e) => e.error && crash());
   onHoldTick((v) => sound.fx("hold", v));
+  // Browsers only start audio from these; iOS in particular ignores a touch "pointerdown".
+  for (const type of ["touchend", "pointerup", "click", "keydown"]) document.addEventListener(type, () => sound.unlock(), { capture: true, passive: true });
   applyOptions();
   drawPage();
   $("#splash")?.remove();
@@ -1200,7 +1265,7 @@ function init() {
     if (!e.target.closest("#drawer, #btn-drawer")) toggleDrawer(false);
     if (!b || b.disabled || b.dataset.touch || b.closest("#crash")) return;
     sound.unlock();
-    if (b.dataset.action !== "auditionEngine") sound.fx("tap");
+    clickSound(b);
     if (b.dataset.nav) return PAGES[b.dataset.nav] && go(b.dataset.nav);
     if (b.dataset.action) return act(b.dataset.action);
     for (const key in b.dataset) if (DATA[key]) return DATA[key](b.dataset[key], b);

@@ -555,3 +555,43 @@ noscript { position: fixed; inset: 0; z-index: 60; display: grid; place-items: c
 }
 .card.track .stars svg, .card.track small svg { width: 16px; height: 16px; flex: none; }
 .facts { flex-wrap: wrap; }
+
+/* ---- Juice: speed streaks, shift stamp, reward bursts ---- */
+.rush { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.rush::before { content: ""; position: absolute; inset: -12%; background: repeating-conic-gradient(from 0deg at 50% 50%, transparent 0deg 5.2deg, rgb(255 250 240 / 0.55) 5.5deg, transparent 5.9deg 11deg); -webkit-mask: radial-gradient(closest-side, transparent 62%, #000 118%); mask: radial-gradient(closest-side, transparent 62%, #000 118%); animation: rush 0.22s steps(3) infinite; }
+@keyframes rush { from { transform: rotate(0deg) scale(1); } to { transform: rotate(3.7deg) scale(1.05); } }
+.tach.shifted { animation: stamp 0.26s; }
+.tach.shifted.perfect { animation: stamp 0.45s, glow 0.45s; }
+@keyframes stamp { 35% { scale: 1.12; } }
+@keyframes glow { 35% { filter: brightness(1.35) drop-shadow(0 0 14px var(--mustard)); } }
+.burst { position: fixed; z-index: 60; pointer-events: none; }
+.burst i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border: 2px solid var(--ink); border-radius: 4px; animation: burst 0.65s cubic-bezier(0.15, 0.7, 0.4, 1) forwards; }
+.burst i:nth-child(2n) { border-radius: 50%; }
+@keyframes burst { 70% { opacity: 1; } to { translate: var(--x) var(--y); rotate: 220deg; scale: 0.3; opacity: 0; } }
+
+/* ---- Release fit fixes: nothing clipped on phones or short windows ---- */
+.toggles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.toggle span { overflow-wrap: break-word; }
+@media (min-width: 700px) { .s-settings .toggles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-height: 500px) { .toggles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ed-side { gap: 4px; } }
+@media (max-width: 599px) {
+  .track { width: 150px; }
+  #race-minimap { margin-top: 84px; }
+}
+/* The reward must never hide behind the sticky buttons. */
+@media (max-height: 760px) {
+  .s-result > * { order: 2; }
+  .s-result > .sheet-head, .s-result > .result-stars { order: 0; }
+  .s-result > .reward, .s-result > .art { order: 1; }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 11/10) {
+  .tach, .is-keys .tach { left: 43%; width: min(340px, 42vw); }
+}
+@media (max-width: 599px) {
+  .toggle { gap: 4px; padding: 6px; font-size: 13px; }
+  .toggle .ic { width: 24px; height: 24px; }
+  .toggle i { width: 34px; }
+  .toggle[aria-checked="true"] i::after { left: 13px; }
+}
+@media (max-width: 399px) { .launch .ntag { display: none; } .launch { gap: 8px; } }
+@media (max-width: 379px) { .toggle .ic { display: none; } }

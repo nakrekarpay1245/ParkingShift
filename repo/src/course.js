@@ -12,7 +12,6 @@ import {
   todayStamp,
 } from "./tuning.js";
 import { validateCustomBlueprint } from "./editor.js";
-export const difficulty = ["", "Başlangıç", "Orta", "İleri"];
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const DEG = Math.PI / 180;
 export function buildLevel(def, i) {
@@ -92,8 +91,10 @@ export function newSave() {
     simRev: SIM_REV,
     settings: {
       sfx: true,
-      music: false,
-      volume: 0.44,
+      music: true,
+      audio: 2,
+      muted: false,
+      volume: 0.7,
       overview: false,
       cameraMode: 0,
       simGear: false,
@@ -230,12 +231,20 @@ export function validateSave(raw) {
 
 
   if (raw.settings) {
-    for (let k of ["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality"])
+    for (let k of ["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality", "muted"])
       if (typeof raw.settings[k] === "boolean") s.settings[k] = raw.settings[k];
     if (Number.isFinite(raw.settings.volume))
       s.settings.volume = clamp(raw.settings.volume, 0, 1);
     if (Number.isFinite(raw.settings.musicVolume))
       s.settings.musicVolume = clamp(raw.settings.musicVolume, 0, 1);
+    // Before audio 2 the effects slider was a master volume: keep both as loud as the player had them.
+    if (raw.settings.audio !== 2 && Number.isFinite(raw.settings.volume)) {
+      const old = clamp(raw.settings.volume, 0, 1) / 0.44;
+      s.settings.volume = clamp(old * 0.7, 0, 1);
+      s.settings.musicVolume = clamp(s.settings.musicVolume * old, 0, 1);
+      // Music used to be off by default; the new score starts on, and the switch still turns it off.
+      s.settings.music = true;
+    }
     if (Number.isFinite(raw.settings.cameraMode))
       s.settings.cameraMode = clamp(Math.floor(raw.settings.cameraMode), 0, 5);
     else if (s.settings.overview) s.settings.cameraMode = 1;

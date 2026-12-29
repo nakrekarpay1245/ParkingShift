@@ -3,9 +3,9 @@ import { CARS, courses, isUnlocked, starCount, completion, ORDER, formatTime } f
 import { PAINT_SWATCHES, RIM_STYLES, UPGRADE_DEFS, hasNitro } from "./tuning.js";
 import { buildCustomCourse } from "./editor.js";
 import { SIM_MODES, RACE_TRACKS, DRAG_RACES, raceLock, dragLock } from "./modes.js";
-import { CHAPTERS, fitsPark } from "./levels.js";
+import { CHAPTERS } from "./levels.js";
 import { icon, logo } from "./icons.js";
-import { S, MECH, WEATHER, WEATHER_ORDER, pad, num, esc, activeCar, tunedCar, getMod, selectedCourse } from "./state.js";
+import { S, MECH, WEATHER, WEATHER_ORDER, num, esc, activeCar, tunedCar, getMod, selectedCourse } from "./state.js";
 
 const INK = "#2a1d35";
 
