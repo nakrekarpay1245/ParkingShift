@@ -1,4 +1,4 @@
-// The game is a self-contained offline HTML file (built from repo/src). This shell only shows it full screen.
+// The game is a self-contained offline HTML file, built from game/ (`cd game && npm run build`). This shell only shows it full screen.
 import game from "./game.html?raw";
 
 export default function App() {

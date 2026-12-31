@@ -1,0 +1,199 @@
+{
+ "date": "2026-12-31",
+ "machine": "Intel(R) Xeon(R) Processor @ 2.60GHz ×2, SwiftShader (no GPU)",
+ "heaviest": {
+  "park": "dik-park",
+  "race": "zirve",
+  "drag": "baron"
+ },
+ "files": {
+  "src/game.html": {
+   "kB": 1173,
+   "gzipKB": 363
+  },
+  "dist/index.html": {
+   "kB": 1370,
+   "gzipKB": 426
+  }
+ },
+ "sizes": {
+  "phone": {
+   "viewport": {
+    "width": 390,
+    "height": 844
+   },
+   "deviceScaleFactor": 3,
+   "isMobile": true,
+   "hasTouch": true,
+   "cpu": 4,
+   "quality": "medium",
+   "loadMs": 1396,
+   "scenes": {
+    "menu": {
+     "frames": 102,
+     "avgMs": 197.9,
+     "worst1Ms": 366.6,
+     "scriptMs": 6.4,
+     "drawnFrames": 102,
+     "drawCalls": 22,
+     "triangles": 26764,
+     "cpuFrameMs": 2.3,
+     "noDrawAvgMs": 16.7,
+     "noDrawWorst1Ms": 16.8,
+     "heapMB": 5.7,
+     "bufferMB": 0.8,
+     "textures": 7
+    },
+    "garage": {
+     "frames": 102,
+     "avgMs": 198.5,
+     "worst1Ms": 383.4,
+     "scriptMs": 7.9,
+     "drawnFrames": 102,
+     "drawCalls": 22,
+     "triangles": 26764,
+     "cpuFrameMs": 6.1,
+     "noDrawAvgMs": 38.9,
+     "noDrawWorst1Ms": 50.1,
+     "heapMB": 5.7,
+     "bufferMB": 0.8,
+     "textures": 7
+    },
+    "park": {
+     "frames": 25,
+     "avgMs": 949.3,
+     "worst1Ms": 4516.5,
+     "scriptMs": 201.2,
+     "drawnFrames": 25,
+     "drawCalls": 105,
+     "triangles": 313610,
+     "cpuFrameMs": 7.1,
+     "noDrawAvgMs": 17.7,
+     "noDrawWorst1Ms": 116.7,
+     "heapMB": 8.9,
+     "bufferMB": 19.9,
+     "textures": 17
+    },
+    "race": {
+     "frames": 34,
+     "avgMs": 596.5,
+     "worst1Ms": 1983.2,
+     "scriptMs": 168.6,
+     "drawnFrames": 34,
+     "drawCalls": 166,
+     "triangles": 168391,
+     "cpuFrameMs": 28.7,
+     "noDrawAvgMs": 60.8,
+     "noDrawWorst1Ms": 208.3,
+     "heapMB": 9.4,
+     "bufferMB": 5.6,
+     "textures": 17
+    },
+    "drag": {
+     "frames": 26,
+     "avgMs": 785.9,
+     "worst1Ms": 1616.6,
+     "scriptMs": 61.9,
+     "drawnFrames": 26,
+     "drawCalls": 139,
+     "triangles": 397192,
+     "cpuFrameMs": 8,
+     "noDrawAvgMs": 17,
+     "noDrawWorst1Ms": 37.5,
+     "heapMB": 10.4,
+     "bufferMB": 13.4,
+     "textures": 18
+    }
+   }
+  },
+  "desktop": {
+   "viewport": {
+    "width": 1280,
+    "height": 720
+   },
+   "deviceScaleFactor": 1,
+   "isMobile": false,
+   "hasTouch": false,
+   "cpu": 2,
+   "quality": "high",
+   "loadMs": 706,
+   "scenes": {
+    "menu": {
+     "frames": 78,
+     "avgMs": 259.8,
+     "worst1Ms": 450,
+     "scriptMs": 2.6,
+     "drawnFrames": 78,
+     "drawCalls": 22,
+     "triangles": 26764,
+     "cpuFrameMs": 1.2,
+     "noDrawAvgMs": 25.7,
+     "noDrawWorst1Ms": 33.4,
+     "heapMB": 5.7,
+     "bufferMB": 0.8,
+     "textures": 7
+    },
+    "garage": {
+     "frames": 80,
+     "avgMs": 251,
+     "worst1Ms": 716.6,
+     "scriptMs": 2.9,
+     "drawnFrames": 80,
+     "drawCalls": 22,
+     "triangles": 26764,
+     "cpuFrameMs": 1.9,
+     "noDrawAvgMs": 75.4,
+     "noDrawWorst1Ms": 100.1,
+     "heapMB": 5.7,
+     "bufferMB": 0.8,
+     "textures": 7
+    },
+    "park": {
+     "frames": 18,
+     "avgMs": 1180.5,
+     "worst1Ms": 2216.6,
+     "scriptMs": 135,
+     "drawnFrames": 18,
+     "drawCalls": 100,
+     "triangles": 309995,
+     "cpuFrameMs": 6.4,
+     "noDrawAvgMs": 18,
+     "noDrawWorst1Ms": 154.2,
+     "heapMB": 8.4,
+     "bufferMB": 19.9,
+     "textures": 16
+    },
+    "race": {
+     "frames": 23,
+     "avgMs": 873.2,
+     "worst1Ms": 2349.8,
+     "scriptMs": 282.6,
+     "drawnFrames": 23,
+     "drawCalls": 168,
+     "triangles": 169586,
+     "cpuFrameMs": 15.5,
+     "noDrawAvgMs": 62.4,
+     "noDrawWorst1Ms": 233.3,
+     "heapMB": 9.1,
+     "bufferMB": 5.3,
+     "textures": 17
+    },
+    "drag": {
+     "frames": 20,
+     "avgMs": 1009.1,
+     "worst1Ms": 2999.8,
+     "scriptMs": 119.5,
+     "drawnFrames": 20,
+     "drawCalls": 140,
+     "triangles": 395535,
+     "cpuFrameMs": 6,
+     "noDrawAvgMs": 17,
+     "noDrawWorst1Ms": 33.4,
+     "heapMB": 10.2,
+     "bufferMB": 12.5,
+     "textures": 18
+    }
+   }
+  }
+ }
+}
