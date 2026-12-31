@@ -118,3 +118,45 @@ One frame at tier `high`, chase camera (draw calls / thousand triangles):
 6. **Fill rate on phones** (not measurable without a GPU): DPR 1.35 at tier `medium`, `MeshStandardMaterial` on many surfaces and 3–4 lights. Profile on a real device; consider Lambert or toon for matte surfaces and dynamic resolution.
 7. **Menu and garage** redraw at full rate for a slowly turning car; cap them to 30 fps.
 8. **Race CPU cost** is the highest (about 30 ms of JS per frame at 4× throttle): 69 materials and 225 meshes to traverse, plus three rivals and the minimap.
+
+
+## Phase 2: rendering performance
+
+Measured with `game/scripts/perfshot.mjs` (deterministic clock and random; 960×600, exact draw calls
+and triangles of one drawn frame, shadow pass included). No GPU: **none of this is device FPS.**
+
+| scene (tier high) | draw calls | triangles |
+|---|---|---|
+| menu / garage | 22 → 22 | 26,764 → 26,764 |
+| park `dik-park`, start | 103 → 55 | 313k → 187k |
+| race `zirve`, start / driving | 167 → 119 / 131 → 83 | 168k → 139k / 121k → 100k |
+| drag `baron`, start / driving | 139 → 91 / 144 → 94 | 391k → 233k / 408k → 251k |
+| drag `baron`, medium | 139 → 91 | 391k → 146k |
+| drag `baron`, low | 94 → 80 | 242k → 117k |
+
+`scripts/bench.mjs`, phone profile (CPU 4× slowed, SwiftShader), before → after on one machine:
+
+| | park | race | drag |
+|---|---|---|---|
+| frame, GPU path avg (ms) | 909 → 950 | 688 → 710 | 833 → 792 |
+| worst frame, GPU path (ms) | 3500 → 2500 | 2900 → 1567 | 2633 → 1683 |
+| JS per frame, draws dropped (ms) | 11.7 → 12.9 | 33.0 → 23.6 | 15.6 → 15.2 |
+
+Menu load in the same runs: 1517 → 1752 ms (median of 3; the menu path was barely changed, not investigated).
+
+Picture at high against the original build: menu and garage identical; in game 0.01–0.25 % of pixels
+differ by more than 12/255 (single pixels on outline edges; snow 0.8 %, part of it falling flakes).
+
+What was done: `batch.js` (static batching in cells, chunked instancing, long-mesh splitting, Lambert
+below high), `shadows.js` (cached static shadows), `hulls.js` (cheaper ink), `lights.js` (constant light
+count), lite scenery geometry below high, packed particle pools, two-way `Governor`, shader warm-up,
+non-blocking reversing camera, 30 fps preview, cached minimap outline, `fpsmeter.js`.
+`node tests/governor.mjs` tests the governor (not part of `npm test`: package.json was not edited).
+
+Known limits: changing quality in the pause menu rebuilds geometry detail only at the next level.
+Saved automatic choice: localStorage `parkshift.gfx.v1` (outside the save).
+
+Rejected: full-screen post/upscaling pass (cost and look); turning MSAA off on low (visible);
+dropping the fill light (changes colours); merging the parts of the animated cars (risk to wheels,
+paint and lamps); removing every zero-width hull triangle (flags changed colour at high);
+copying the whole cached shadow map each frame (slower in the benchmark).

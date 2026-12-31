@@ -8,8 +8,8 @@
 import * as T from "three";
 
 export const TIERS = {
-  low: { name: "low", dpr: 1, shadowMap: 0, grade: false, particles: 0.4, inkRange: 28 },
-  medium: { name: "medium", dpr: 1.35, shadowMap: 1024, grade: true, particles: 0.7, inkRange: 70 },
+  low: { name: "low", dpr: 1, shadowMap: 0, grade: false, particles: 0.4, inkRange: 24 },
+  medium: { name: "medium", dpr: 1.35, shadowMap: 1024, grade: true, particles: 0.7, inkRange: 56 },
   high: { name: "high", dpr: 1.65, shadowMap: 1536, grade: true, particles: 1, inkRange: 110 },
 };
 const ORDER = ["low", "medium", "high"];
@@ -37,23 +37,98 @@ export function detectTier(software) {
   return cores <= 2 || memory <= 2 ? "medium" : "high";
 }
 
-/** In automatic mode, steps down one tier after about three seconds of slow frames. It never steps back up,
- *  so the picture cannot flip back and forth. */
+export const SCALES = [1, 0.9, 0.8, 0.7, 0.6];
+
+/**
+ * Automatic quality. Resolution goes down first and fastest; a tier is only dropped when the lowest
+ * resolution is still under about 34 fps. Both come back: resolution after a calm spell, a tier once full
+ * resolution has stayed smooth (the view applies it at the next level, never mid-drive). A step that does
+ * not help (CPU-bound, or a browser capped at 30 Hz) is undone, and every failed step up doubles the wait.
+ */
 export class Governor {
-  constructor() {
-    this.avg = 1 / 60;
-    this.slow = 0;
+  constructor(scale = 1) {
+    this.step = Math.max(0, SCALES.indexOf(scale));
+    this.patience = 4; // calm seconds needed before trying a step up
+    this.rest();
+    this.trial = null;
+    this.hold = 0;
+    this.backoff = 30;
   }
+  get scale() {
+    return SCALES[this.step];
+  }
+  rest(warmup = 1.5) {
+    this.wait = warmup; // load hitches and shader warm-up are not the device's speed
+    this.time = this.frames = this.calm = 0;
+  }
+  /** Feed every drawn frame. Returns "scale", "down", "up" or null. */
   sample(dt, tier) {
-    if (dt > 0.12) return null; // tab switch or load hitch
-    this.avg += (dt - this.avg) * 0.05;
-    this.slow = this.avg > 1 / 40 ? this.slow + dt : Math.max(0, this.slow - dt);
-    if (this.slow < 3 || tier === "low") return null;
+    if (dt > 0.25) return null; // tab switch
+    if (this.wait > 0) return (this.wait -= dt), null;
+    this.time += dt;
+    this.frames++;
+    if (this.time < 1) return null;
+    const avg = this.time / this.frames, span = this.time;
+    this.time = this.frames = 0;
+    this.hold = Math.max(0, this.hold - span);
+    if (this.trial) {
+      const t = this.trial;
+      this.trial = null;
+      if (t.dir > 0 && avg > 0.0185 && avg > t.avg * 1.08) {
+        this.patience = Math.min(120, this.patience * 2);
+        this.step++;
+        return (this.wait = 0.3), "scale";
+      }
+      if (t.dir < 0 && avg > t.avg * 0.93 && avg < 1 / 28) {
+        // Vsync hides small gains (30 ms of work still shows as 33), so keep going to the lowest step.
+        // Only if that buys nothing either is it not fill-bound: put the pixels back and wait longer.
+        this.wait = 0.3;
+        if (this.step < SCALES.length - 1) {
+          this.step++;
+          this.trial = t;
+        } else {
+          this.step = t.from;
+          this.hold = this.backoff;
+          this.backoff = Math.min(600, this.backoff * 3);
+        }
+        return "scale";
+      }
+    }
+    if (avg > 0.019) {
+      this.calm = 0;
+      if (avg > 1 / 34 && this.step === SCALES.length - 1) {
+        this.slow = (this.slow || 0) + span;
+        if (this.slow >= 3 && tier !== "low") {
+          this.slow = 0;
+          this.step = 1;
+          this.patience = Math.min(120, this.patience * 2);
+          this.rest();
+          return "down";
+        }
+      } else if (this.step < SCALES.length - 1 && !this.hold) {
+        this.trial = { dir: -1, avg, from: this.step };
+        this.step += avg > 1 / 30 && this.step < SCALES.length - 2 ? 2 : 1;
+        this.wait = 0.3;
+        return "scale";
+      }
+      return null;
+    }
     this.slow = 0;
-    this.avg = 1 / 60;
-    return ORDER[ORDER.indexOf(tier) - 1];
+    this.calm += span;
+    if (this.calm < this.patience) return null;
+    this.calm = 0;
+    if (this.step > 0) {
+      this.trial = { dir: 1, avg };
+      this.step--;
+      this.wait = 0.3;
+      return "scale";
+    }
+    return tier === "high" || avg > 0.0175 ? null : "up";
   }
 }
+
+export const tierAbove = (name) => ORDER[Math.min(2, ORDER.indexOf(name) + 1)];
+export const tierBelow = (name) => ORDER[Math.max(0, ORDER.indexOf(name) - 1)];
 
 /** Road views on long tracks submit hundreds of chunks that the fog already paints out completely, and ink
  *  lines far too thin to see. Both are skipped. Layers are used so game logic keeps control of `visible`. */
@@ -67,7 +142,7 @@ export class Culler {
     scene.updateMatrixWorld(true);
     const walk = (o) => {
       if (o === skip) return;
-      if (o.isMesh && !o.isInstancedMesh && o.frustumCulled && o.material.fog !== false) {
+      if (o.isMesh && (!o.isInstancedMesh || o.userData.chunk) && o.frustumCulled && o.material.fog !== false) {
         if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
         this.list.push(o);
       }
@@ -86,11 +161,11 @@ export class Culler {
     }
     this.culled = true;
     for (const o of this.list) {
-      const s = o.geometry.boundingSphere;
+      const s = o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere;
       const d = this.centre.copy(s.center).applyMatrix4(o.matrixWorld).distanceTo(camera.position) - s.radius;
       const range = o.material.side === T.BackSide ? Math.min(inkRange, fogFar) : fogFar;
       let overhead = false;
-      if (roof < Infinity) {
+      if (roof < Infinity && !o.isInstancedMesh) {
         if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
         overhead = o.geometry.boundingBox.min.y + o.matrixWorld.elements[13] > roof;
       }

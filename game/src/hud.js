@@ -391,21 +391,29 @@ export function drawMinimap(d) {
       minZ = Math.min(...zs),
       maxZ = Math.max(...zs),
       k = Math.min((w - 22) / Math.max(20, maxX - minX), (h - 20) / Math.max(20, maxZ - minZ));
-    cvs._map = { ox: w / 2 - ((minX + maxX) / 2) * k, oy: h / 2 - ((minZ + maxZ) / 2) * k, k };
+    const ox = w / 2 - ((minX + maxX) / 2) * k, oy = h / 2 - ((minZ + maxZ) / 2) * k;
+    cvs._map = { ox, oy, k };
     cvs._id = d.course.trackId;
+    // The track outline never changes: draw it once and copy it each frame.
+    const track = (cvs._track = document.createElement("canvas"));
+    track.width = w;
+    track.height = h;
+    const t = track.getContext("2d");
+    t.beginPath();
+    loop.forEach((p, i) => t[i ? "lineTo" : "moveTo"](ox + p.x * k, oy + p.z * k));
+    t.closePath();
+    t.lineJoin = "round";
+    t.strokeStyle = "#2a1d35";
+    t.lineWidth = 11;
+    t.stroke();
+    t.strokeStyle = "#fff1d0";
+    t.lineWidth = 5;
+    t.stroke();
   }
   const { ox, oy, k } = cvs._map;
   ctx.clearRect(0, 0, w, h);
-  ctx.beginPath();
-  loop.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](ox + p.x * k, oy + p.z * k));
-  ctx.closePath();
+  ctx.drawImage(cvs._track, 0, 0);
   ctx.lineJoin = "round";
-  ctx.strokeStyle = "#2a1d35";
-  ctx.lineWidth = 11;
-  ctx.stroke();
-  ctx.strokeStyle = "#fff1d0";
-  ctx.lineWidth = 5;
-  ctx.stroke();
   const dot = (x, z, r, color) => {
     ctx.beginPath();
     ctx.arc(ox + x * k, oy + z * k, r, 0, Math.PI * 2);

@@ -189,27 +189,27 @@ export class Kit {
   box(at, size, color, r = 0.05, opts = {}) {
     const [w, h, d] = size;
     const rad = Math.min(r, w * 0.48, h * 0.48, d * 0.48);
-    const g = rad > 0.008 ? new RoundedBoxGeometry(w, h, d, rad > 0.12 ? 2 : 1, rad) : new T.BoxGeometry(w, h, d);
+    const g = rad > (Kit.lite ? 0.075 : 0.008) ? new RoundedBoxGeometry(w, h, d, rad > 0.12 ? 2 : 1, rad) : new T.BoxGeometry(w, h, d);
     return this.add(g, color, { ...opts, at });
   }
   cyl(at, r, len, color, axis = "y", { r2 = r, seg = r < 0.1 ? 8 : 14, ...opts } = {}) {
-    const g = new T.CylinderGeometry(r2, r, len, this.lo ? Math.min(seg, r < 0.2 ? 6 : 12) : seg);
+    const g = new T.CylinderGeometry(r2, r, len, this.lo || Kit.lite ? Math.min(seg, r < 0.2 ? 6 : Kit.lite ? 10 : 12) : seg);
     if (axis === "x") g.rotateZ(-Math.PI / 2);
     if (axis === "z") g.rotateX(Math.PI / 2);
     return this.add(g, color, { ...opts, at });
   }
   ball(at, r, color, scale, opts = {}) {
-    return this.add(new T.SphereGeometry(r, this.lo ? (r < 0.2 ? 6 : 8) : opts.seg ?? (r < 0.09 ? 8 : 12), this.lo ? (r < 0.2 ? 4 : 6) : r < 0.09 ? 6 : 8), color, { ...opts, at, scale });
+    return this.add(new T.SphereGeometry(r, this.lo || Kit.lite ? (r < 0.2 ? 6 : 8) : opts.seg ?? (r < 0.09 ? 8 : 12), this.lo || Kit.lite ? (r < 0.2 ? 4 : 6) : r < 0.09 ? 6 : 8), color, { ...opts, at, scale });
   }
   torus(at, r, tube, color, rot, arc = Math.PI * 2, opts = {}) {
-    return this.add(new T.TorusGeometry(r, tube, 4, this.lo ? 12 : 16, arc), color, { ...opts, at, rot });
+    return this.add(new T.TorusGeometry(r, tube, 4, this.lo || Kit.lite ? 12 : 16, arc), color, { ...opts, at, rot });
   }
   // Straight round bar between two points.
   bar(a, b, r, color, opts = {}) {
     const A = new T.Vector3(...a), d = new T.Vector3(...b).sub(A), len = d.length();
     const quat = new T.Quaternion().setFromUnitVectors(UP, d.clone().normalize());
     A.addScaledVector(d, 0.5);
-    return this.add(new T.CylinderGeometry(r, r, len, this.lo ? 5 : 8), color, { ...opts, quat, at: A.toArray() });
+    return this.add(new T.CylinderGeometry(r, r, len, this.lo || Kit.lite ? 5 : 8), color, { ...opts, quat, at: A.toArray() });
   }
   tube(points, r, color, opts = {}) {
     for (let i = 0; i < points.length - 1; i++) this.bar(points[i], points[i + 1], r, color, opts);
@@ -226,7 +226,7 @@ export class Kit {
       bevelThickness: b,
       bevelSize: b,
       bevelOffset: -b,
-      bevelSegments: 2,
+      bevelSegments: Kit.lite ? 1 : 2,
     });
     g.rotateY(-Math.PI / 2);
     g.translate(x1 - b, 0, 0);

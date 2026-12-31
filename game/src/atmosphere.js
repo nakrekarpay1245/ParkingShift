@@ -84,9 +84,11 @@ export function followSun(sun, x, z) {
   lu.copy(lf).cross(lr);
   const texel = (sun.shadow.camera.right * 2) / sun.shadow.mapSize.x;
   at.set(x, 0, z);
-  const u = Math.round(at.dot(lr) / texel) * texel,
-    v = Math.round(at.dot(lu) / texel) * texel,
-    w = at.dot(lf);
+  // It moves in 6 m steps (still whole texels), so the cached static shadows last many frames.
+  const step = Math.max(1, Math.round(6 / texel)) * texel;
+  const u = Math.round(at.dot(lr) / step) * step,
+    v = Math.round(at.dot(lu) / step) * step,
+    w = Math.round(at.dot(lf) / step) * step;
   at.set(0, 0, 0).addScaledVector(lr, u).addScaledVector(lu, v).addScaledVector(lf, w);
   sun.target.position.copy(at);
   sun.position.copy(at).add(off);

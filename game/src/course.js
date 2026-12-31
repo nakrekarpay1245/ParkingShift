@@ -107,6 +107,7 @@ export function newSave() {
       musicVolume: 0.6,
       reducedMotion: false,
       lowQuality: false,
+      fps: false,
     },
   };
 }
@@ -235,7 +236,7 @@ export function validateSave(raw) {
 
 
   if (raw.settings) {
-    for (let k of ["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality", "muted"])
+    for (let k of ["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality", "muted", "fps"])
       if (typeof raw.settings[k] === "boolean") s.settings[k] = raw.settings[k];
     for (const [k, lo, hi] of [["camDist", 0.8, 1.3], ["camHeight", 0.75, 1.35], ["camShake", 0, 1]])
       if (Number.isFinite(raw.settings[k])) s.settings[k] = clamp(raw.settings[k], lo, hi);

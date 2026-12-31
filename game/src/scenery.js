@@ -5,7 +5,12 @@ import { parkingState } from "./assist.js";
 import { CameraRig } from "./camera.js";
 import { moodFor, addMoodLights, tuneShadow, followSun, buildSky, buildNightLights, addBeams, lampSpots } from "./atmosphere.js";
 import { Weather } from "./weather.js";
-import { TIERS, Governor, detectTier, gradeMapping, Culler } from "./quality.js";
+import { batchStatic, matte } from "./batch.js";
+import { CarLightPool } from "./lights.js";
+import { meterFrame } from "./fpsmeter.js";
+import { ShadowCache } from "./shadows.js";
+import { trimHulls, setHullDetail } from "./hulls.js";
+import { tierAbove, tierBelow, TIERS, Governor, detectTier, gradeMapping, Culler } from "./quality.js";
 import { buildFacingCues } from "./facing.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
@@ -20,7 +25,7 @@ import {
   buildTrailerModel,
   buildGhostCar,
 } from "./model.js";
-import { toon, addWorldLights, setInkVisible, TONE_MAPPING, EXPOSURE } from "./art.js";
+import { toon, addWorldLights, setInkVisible, TONE_MAPPING, EXPOSURE, Kit } from "./art.js";
 import { districtFor, groundTexture, buildSurroundings, buildWater, buildObstacles, coneInstances, barrelProp, buildTrackside } from "./world.js";
 export { TONE_MAPPING, EXPOSURE, addWorldLights };
 export const PREVIEW_BG = "#8d8494";
@@ -32,6 +37,23 @@ const REPAINT = {
 };
 const material = (color) => toon(REPAINT[color] || color);
 
+// What automatic quality learned on this device (not part of the save).
+const GFX_KEY = "parkshift.gfx.v1";
+function loadGfx() {
+  try {
+    const v = JSON.parse(localStorage.getItem(GFX_KEY)) || {};
+    return { tier: TIERS[v.tier] ? v.tier : null, scale: v.scale };
+  } catch {
+    return {};
+  }
+}
+function saveGfx(tier, scale) {
+  try {
+    localStorage.setItem(GFX_KEY, JSON.stringify({ tier, scale }));
+  } catch {}
+}
+export let gpuName = "?";
+const BACKUP_W = 192, BACKUP_H = 108; // the size of the #backup-cam canvas
 const isSoftwareGl = (() => {
   try {
     const c = document.createElement("canvas");
@@ -40,6 +62,7 @@ const isSoftwareGl = (() => {
     const ext = gl.getExtension("WEBGL_debug_renderer_info");
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param));
+    gpuName = gpu;
     gl.getExtension("WEBGL_lose_context")?.loseContext();
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
@@ -975,10 +998,14 @@ export class View3D {
     this.r.outputColorSpace = T.SRGBColorSpace;
     this.r.shadowMap.type = T.PCFSoftShadowMap;
     this.r.toneMappingExposure = EXPOSURE;
-    this.autoTier = detectTier(isSoftwareGl);
+    this.shadowCache = new ShadowCache(this.r);
+    this.r.info.autoReset = false;
+    const memory = loadGfx();
+    this.autoTier = isSoftwareGl ? "low" : memory.tier || detectTier(false);
     this.tier = TIERS[this.autoTier];
     this.auto = true;
-    this.governor = new Governor();
+    this.governor = new Governor(memory.scale);
+    this.nextTier = null;
     this.applyTier();
     this.rig = new CameraRig();
     this.culler = new Culler();
@@ -999,17 +1026,25 @@ export class View3D {
     this.reducedMotion = false;
     this.fx = null;
   }
-  setOptions({ lowQuality = false, quality = "auto", reducedMotion = false, camDist = 1, camHeight = 1, camShake = 1 } = {}) {
+  setOptions({ lowQuality = false, quality = "auto", reducedMotion = false, backupCam = false, camDist = 1, camHeight = 1, camShake = 1 } = {}) {
     Object.assign(this.rig.opts, { dist: camDist, height: camHeight, shake: camShake });
     if (this.camKey !== (this.camKey = camDist + "|" + camHeight)) this.idle = 0;
     this.reducedMotion = reducedMotion;
+    this.backupWanted = backupCam;
     this.auto = quality === "auto" && !lowQuality;
     this.setTier(this.auto ? this.autoTier : quality === "auto" ? "low" : quality);
+    if (this.scale !== (this.auto ? this.governor.scale : 1)) {
+      this.applyScale();
+      if (this.width) this.r.setSize(this.width, this.height, false);
+      this.idle = 0;
+    }
   }
   setTier(name) {
     if (name === this.tier.name) return;
     this.tier = TIERS[name];
+    this.warm = true;
     this.applyTier();
+    if (this.hulls) setHullDetail(this.hulls, name === "high");
     this.applyFiltering();
     this.scene?.traverse((o) => {
       for (const m of [].concat(o.material || [])) m.needsUpdate = true;
@@ -1030,7 +1065,7 @@ export class View3D {
   }
   applyTier() {
     const t = this.tier;
-    this.r.setPixelRatio(Math.min(devicePixelRatio, t.dpr));
+    this.applyScale();
     this.r.shadowMap.enabled = t.shadowMap > 0;
     this.r.toneMapping = gradeMapping(t);
     this.weatherFx?.setTier(t);
@@ -1041,6 +1076,11 @@ export class View3D {
       shadow.map = null;
     }
     if (this.sun) tuneShadow(this.sun);
+  }
+  /** Automatic mode renders fewer pixels when the device falls behind; a chosen tier stays untouched. */
+  applyScale() {
+    this.scale = this.auto ? this.governor.scale : 1;
+    this.r.setPixelRatio(Math.min(devicePixelRatio, this.tier.dpr) * this.scale);
   }
   /** A short camera reaction: nitro, landing, a good gear change. */
   kick(strength) {
@@ -1079,6 +1119,9 @@ export class View3D {
     this.carLights = null;
     this.headLightPool = null;
     this.sun?.shadow?.map?.dispose();
+    this.shadowCache?.dispose();
+    this.hulls = null;
+    this.carLightPool = null;
     this.scene.clear();
   }
   setGhost(samples) {
@@ -1088,7 +1131,19 @@ export class View3D {
     }
   }
   load(course, car, art, opts = {}) {
+    if (this.nextTier && this.auto) this.setTier((this.autoTier = this.nextTier));
+    this.nextTier = null;
+    Kit.lite = this.tier.name !== "high"; // fewer segments and no tiny bevels on scenery
+    try {
+      this.build(course, car, art, opts);
+    } finally {
+      Kit.lite = false;
+    }
+  }
+  build(course, car, art, opts) {
     this.disposeLevel();
+    this.governor.rest();
+    this.warm = true;
     this.course = course;
     this.carSpec = car;
     this.scene = new T.Scene();
@@ -1818,12 +1873,12 @@ export class View3D {
     this.prevWheelPos = [null, null, null, null];
 
     // Pre-allocated InstancedMesh pool for tire & engine damage smoke particles
-    this.maxSmoke = 120;
-    const smokeGeo = new T.IcosahedronGeometry(0.32, 1);
-    const smokeMat = new T.MeshStandardMaterial({
+    const rich = this.tier.name === "high";
+    this.maxSmoke = rich ? 120 : 64;
+    const smokeGeo = new T.IcosahedronGeometry(0.32, rich ? 1 : 0);
+    const smokeMat = new (rich ? T.MeshStandardMaterial : T.MeshLambertMaterial)({
       color: "#ffffff",
-      roughness: 0.96,
-      metalness: 0.0,
+      ...(rich && { roughness: 0.96, metalness: 0.0 }),
       transparent: true,
       opacity: 0.48,
       depthWrite: false,
@@ -1831,6 +1886,7 @@ export class View3D {
     this.savedMaterials.push(smokeMat);
     this.smokeMesh = new T.InstancedMesh(smokeGeo, smokeMat, this.maxSmoke);
     this.smokeMesh.count = 0;
+    this.smokeMesh.visible = false;
     this.smokeMesh.frustumCulled = false;
     scene.add(this.smokeMesh);
     this.smokePuffs = [];
@@ -1863,6 +1919,7 @@ export class View3D {
     this.blob.rotation.x = -Math.PI / 2;
     this.blob.castShadow = false;
     this.blob.receiveShadow = false;
+    if (this.tier.name !== "high") matte(this);
     // Last, so wet tinting sees every ground surface.
     this.weatherFx = new Weather(scene, course, {
       mood: this.mood,
@@ -1873,8 +1930,15 @@ export class View3D {
       still: this.reducedMotion,
       lamps: isNight ? lampSpots(course) : [],
     });
+    this.carLightPool = new CarLightPool(this.car.body, [this.carLights.strobe, this.car.nitroFx?.light, this.carLights.rear], this.tier.name === "high");
+    if (this.tier.name === "low") for (const sp of this.carLights.spots) sp.layers.set(1);
+    const live = batchStatic(this);
+    this.shadowCache.collect(scene, this.sun, live);
+    this.hulls = trimHulls(scene);
+    setHullDetail(this.hulls, this.tier.name === "high");
     this.culler.collect(scene, this.car.vehicle);
     this.applyFiltering();
+    this.fx = new Effects(this.scene, this.course, this.tier.name === "low" ? "low" : "high");
     this.resetCam = true;
     this.shake = 0;
     this.punch = 0;
@@ -1954,8 +2018,16 @@ export class View3D {
     if (this.idle > 2.8) return;
     this.clock += dt;
     if (this.auto && drive.status === "run") {
-      const down = this.governor.sample(dt, this.tier.name);
-      if (down) this.setTier((this.autoTier = down));
+      const change = this.governor.sample(dt, this.tier.name);
+      if (change === "down") {
+        this.nextTier = null;
+        this.setTier((this.autoTier = tierBelow(this.tier.name)));
+      } else if (change === "up") this.nextTier = tierAbove(this.tier.name); // applied between levels
+      if (change) {
+        this.applyScale();
+        this.r.setSize(this.width, this.height, false);
+        saveGfx(this.nextTier || this.autoTier, this.governor.scale);
+      }
     }
     if (drive.status === "run") {
       const weather = this.course.weather || "";
@@ -2201,6 +2273,7 @@ export class View3D {
         this.smokeMesh.setColorAt(i, pf.dark ? engTint : tireTint);
       }
       this.smokeMesh.count = this.smokePuffs.length;
+      this.smokeMesh.visible = this.smokeMesh.count > 0;
       if (this.smokePuffs.length > 0 || this.smokeMesh.count === 0) {
         this.smokeMesh.instanceMatrix.needsUpdate = true;
         if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
@@ -2472,12 +2545,29 @@ export class View3D {
     this.carY = drive.y || 0;
     this.weatherFx?.setStill(this.reducedMotion);
     this.weatherFx?.update(dt, drive, rig, mode);
+    this.carLightPool?.update();
     this.draw(cam, dt);
   }
   draw(cam) {
+    this.shadowCache.stamp = this.rig.topDown ? 1 + Math.round(this.carY) : 0;
     this.culler.update(cam, this.scene.fog?.far ?? 400, this.tier.inkRange, this.rig.topDown ? this.carY + 3.6 : Infinity);
     if (this.sky) this.sky.visible = Boolean(cam.isPerspectiveCamera) && !this.rig.topDown;
+    if (this.warm) this.warmUp(cam);
+    this.r.info.reset();
     this.r.render(this.scene, cam);
+    meterFrame(this.r, () => ({ quality: this.tier.name + (this.auto ? " (oto)" : ""), scale: this.scale, gpu: gpuName }));
+  }
+  /** Compile everything now, hidden effects and the reversing camera's variants included, not mid-drive. */
+  warmUp(cam) {
+    this.warm = false;
+    this.r.compile(this.scene, cam);
+    if (!this.backupWanted) return;
+    const enabled = this.r.shadowMap.enabled;
+    this.r.shadowMap.enabled = false;
+    this.r.setRenderTarget((this.backupRT ||= new T.WebGLRenderTarget(BACKUP_W, BACKUP_H)));
+    this.r.compile(this.scene, this.backupCam);
+    this.r.setRenderTarget(null);
+    this.r.shadowMap.enabled = enabled;
   }
   renderBackupCam(canvasEl, drive, dt = 0.016) {
     if (!canvasEl || !this.scene || !this.r) return;
@@ -2486,14 +2576,16 @@ export class View3D {
     if (!ctx) return;
     const w = canvasEl.width;
     const h = canvasEl.height;
-    if (this._backupTimer >= 0.085) {
+    // Weak devices refresh the small picture less often.
+    if (this._backupTimer >= (this.tier.name === "high" ? 0.085 : 0.15) && !this._backupBusy) {
       this._backupTimer = 0;
-      if (!this.backupRT) {
-        this.backupRT = new T.WebGLRenderTarget(w, h);
-        this._backupBuf = new Uint8Array(w * h * 4);
+      this.backupRT ||= new T.WebGLRenderTarget(w, h);
+      if (!this._backupTmp) {
         this._backupTmp = document.createElement("canvas");
         this._backupTmp.width = w;
         this._backupTmp.height = h;
+        this._backupImg = this._backupTmp.getContext("2d").createImageData(w, h);
+        this._backupBuf = new Uint8Array(this._backupImg.data.buffer);
       }
       const carLen = this.carSpec?.length || 4.2;
       const rearPt = drive.worldPoint(0, -carLen * 0.5 - 0.12);
@@ -2506,20 +2598,27 @@ export class View3D {
       this.r.shadowMap.enabled = false;
       this.r.setRenderTarget(this.backupRT);
       this.r.render(this.scene, this.backupCam);
-      this.r.readRenderTargetPixels(this.backupRT, 0, 0, w, h, this._backupBuf);
       this.r.setRenderTarget(null);
       this.r.shadowMap.enabled = prevShadow;
-
-      const tctx = this._backupTmp.getContext("2d");
-      const imgData = tctx.createImageData(w, h);
-      imgData.data.set(this._backupBuf);
-      tctx.putImageData(imgData, 0, 0);
-      ctx.save();
-      ctx.translate(0, h);
-      ctx.scale(1, -1);
-      ctx.drawImage(this._backupTmp, 0, 0, w, h);
-      ctx.restore();
+      // Read back without stalling the GPU; the picture lands a frame or two later.
+      this._backupBusy = true;
+      this.r
+        .readRenderTargetPixelsAsync(this.backupRT, 0, 0, w, h, this._backupBuf)
+        .then(() => {
+          this._backupTmp.getContext("2d").putImageData(this._backupImg, 0, 0);
+          ctx.save();
+          ctx.translate(0, h);
+          ctx.scale(1, -1);
+          ctx.drawImage(this._backupTmp, 0, 0, w, h);
+          ctx.restore();
+          this.guideLines(ctx, drive, w, h);
+        })
+        .catch(() => {})
+        .finally(() => (this._backupBusy = false));
     }
+    this.guideLines(ctx, drive, w, h);
+  }
+  guideLines(ctx, drive, w, h) {
     // Steering-reactive reverse parking guide lines
     const steerBend = clamp((drive.steering || 0) * 34, -28, 28);
     ctx.save();
@@ -3097,7 +3196,10 @@ export class GaragePreview {
     const targetY = this.lookY || 0.68;
     this.cam.position.set(0.5, (this.camHeight || 2.35) * Math.max(1, dist / 7.2), dist);
     this.cam.lookAt(0, targetY - 0.1, 0);
+    this.r.info.autoReset = false;
+    this.r.info.reset();
     this.r.render(this.scene, this.cam);
+    meterFrame(this.r, () => ({ quality: "garaj", scale: 1, gpu: gpuName }));
   }
 
   start() {
@@ -3106,10 +3208,12 @@ export class GaragePreview {
     const tick = (now) => {
       this.frameId = 0;
       if (this.disposed) return;
+      // A slowly turning car does not need more than 30 pictures a second.
+      if (!isSoftwareGl && now - last < 1000 / 30 - 3) return void (this.frameId = requestAnimationFrame(tick));
       const dt = Math.min(0.08, Math.max(0.005, (now - last) / 1000));
       last = now;
       this.angle += dt * 0.36;
-      if (!document.hidden) this.renderOnce(); // nothing to see in a hidden tab
+      if (!document.hidden && this.el.isConnected) this.renderOnce(); // nothing to see otherwise
 
       if (isSoftwareGl) {
         this.frameId = window.setTimeout(() => {

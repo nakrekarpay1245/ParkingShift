@@ -34,6 +34,7 @@ import {
 } from "./state.js";
 import * as screens from "./screens.js";
 import * as popups from "./popups.js";
+import { setMeter } from "./fpsmeter.js";
 import { rush, shiftFlash, burst } from "./juice.js";
 import { hudMarkup, hudInsets, resetHud, updateHud as paintHud, updateTach, coachTick, showIntro, drawMinimap, onHoldTick } from "./hud.js";
 
@@ -63,6 +64,7 @@ let keySet = new Set(),
   pendingDelete = "";
 
 function applyOptions() {
+  setMeter(Boolean(S.save.settings.fps));
   root.classList.toggle("reduce-motion", Boolean(S.save.settings.reducedMotion));
   root.classList.toggle("low-fx", Boolean(S.save.settings.lowQuality));
   S.view?.setOptions?.(S.save.settings);
@@ -467,6 +469,7 @@ function startCourseObj(c) {
   wantDemo = false;
   const ghostData = demo ? autoRun(c, CARS[0], c.route).samples : park && S.save.settings.ghost ? S.save.ghosts[c.i]?.samples || null : null;
   try {
+    S.view.setOptions?.(S.save.settings); // the tier decides how the level is built
     S.view.load(c, car, art, { ghost: ghostData, demo });
   } catch (e) {
     console.warn("Parkur 2B görünümde açılıyor.", e);
@@ -1249,7 +1252,7 @@ const DATA = {
     if (s) s.scrollTop = 0;
   },
   switch(key, b) {
-    if (!["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality", "muted"].includes(key)) return;
+    if (!["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality", "muted", "fps"].includes(key)) return;
     const s = S.save.settings;
     s[key] = !s[key];
     if (key === "overview") s.cameraMode = s.overview ? 1 : 0;

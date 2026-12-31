@@ -138,8 +138,6 @@ export class Effects {
     const slot = this.pool[this.head];
     if (slot.life <= 0) this.alive++;
     Object.assign(slot, p, { age: 0, index: this.head });
-    this.mesh.setColorAt(this.head, this.color.set(p.color));
-    this.mesh.instanceColor.needsUpdate = true;
     this.head = (this.head + 1) % MAX;
   }
 
@@ -147,9 +145,7 @@ export class Effects {
     const p = this.puffPool[this.puffHead];
     if (p.life <= 0) this.puffAlive++;
     p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz;
-    p.size = size; p.life = life; p.age = 0; p.index = this.puffHead;
-    this.puffs.setColorAt(this.puffHead, this.color.set(color));
-    this.puffs.instanceColor.needsUpdate = true;
+    p.size = size; p.life = life; p.age = 0; p.color = color;
     this.puffHead = (this.puffHead + 1) % PUFFS;
   }
 
@@ -318,31 +314,33 @@ export class Effects {
         ring.material.opacity = 0.85 * (1 - k);
       }
     }
+    this.puffs.count = 0;
     if (this.puffAlive) {
       const o = this.dummy;
       for (const p of this.puffPool) {
         if (p.life <= 0) continue;
         p.age += dt;
-        let s = 0;
         if (p.age >= p.life) {
           p.life = 0;
           this.puffAlive--;
-        } else {
-          const k = p.age / p.life;
-          s = p.size * (0.45 + k) * (1 - k * k);
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.z += p.vz * dt;
-          p.vy *= Math.exp(-2.5 * dt);
+          continue;
         }
+        const k = p.age / p.life, s = p.size * (0.45 + k) * (1 - k * k);
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        p.vy *= Math.exp(-2.5 * dt);
         o.position.set(p.x, p.y, p.z);
         o.rotation.set(0, 0, 0);
         o.scale.set(s, s * 0.75, s);
         o.updateMatrix();
-        this.puffs.setMatrixAt(p.index, o.matrix);
+        this.puffs.setColorAt(this.puffs.count, this.color.set(p.color));
+        this.puffs.setMatrixAt(this.puffs.count++, o.matrix);
       }
       this.puffs.instanceMatrix.needsUpdate = true;
+      this.puffs.instanceColor.needsUpdate = true;
     }
+    this.mesh.count = 0;
     if (!this.alive) return;
     const d = this.dummy;
     for (const p of this.pool) {
@@ -351,9 +349,6 @@ export class Effects {
       if (p.age >= p.life) {
         p.life = 0;
         this.alive--;
-        d.scale.set(0, 0, 0);
-        d.updateMatrix();
-        this.mesh.setMatrixAt(p.index, d.matrix);
         continue;
       }
       p.vy -= p.gravity * dt;
@@ -374,8 +369,10 @@ export class Effects {
         d.scale.set(0.22 * fade, 0.03, 0.13 * fade);
       }
       d.updateMatrix();
-      this.mesh.setMatrixAt(p.index, d.matrix);
+      this.mesh.setColorAt(this.mesh.count, this.color.set(p.color));
+      this.mesh.setMatrixAt(this.mesh.count++, d.matrix);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
   }
 }

@@ -243,7 +243,17 @@ function addSpoiler(v) {
   v.pair((s) => v.box([s * v.W * 0.94, deck + 0.24, z], [0.06, 0.22, 0.4], v.paint, 0.03));
 }
 
+/** Cars are what the player looks at: they keep full detail on every tier. */
 export function carModel(car) {
+  const lite = Kit.lite;
+  Kit.lite = false;
+  try {
+    return buildCar(car);
+  } finally {
+    Kit.lite = lite;
+  }
+}
+function buildCar(car) {
   const spec = modelShape(car);
   const vehicle = new T.Group(), body = new T.Group();
   vehicle.rotation.order = "YXZ";
