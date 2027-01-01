@@ -10,7 +10,7 @@ import { icon } from "../icons.js";
 import { hostSession, joinSession } from "./session.js";
 import { standings, readCode, cleanNick, MIN_PLAYERS, MAX_PLAYERS, MAX_COURSES, CODE_LENGTH } from "./match.js";
 import * as transport from "./peer.js";
-import { GHOST, packPose, packRun } from "./ghost.js";
+import { GHOST, packPose } from "./ghost.js";
 import { FriendGhosts } from "./ghost_view.js";
 
 // build.mjs replaces the placeholder with a hash of the bundle: equal versions drive equal courses.
@@ -44,7 +44,6 @@ let api = null,
   wakeLock = null,
   noted = 0,
   attempt = 0, // changes on every retry, so that the others restart my ghost
-  driving = null, // the Drive of the latest frame
   poseAt = 0,
   stood = "";
 const friends = new FriendGhosts();
@@ -149,7 +148,6 @@ function leftSeat(code) {
 /** Ends the session, if any, without drawing anything. */
 function drop() {
   friends.clear();
-  driving = null;
   session?.leave();
   session = null;
   run = null;
@@ -176,7 +174,6 @@ function loadCourse() {
   const car = CARS.find((c) => c.id === self.cars[run.k]) || CARS[0];
   run.busy = false;
   friends.clear(); // the previous course's ghosts go with it
-  driving = null;
   attempt = Math.max(attempt + 1, Date.now() % 1e9);
   poseAt = 0;
   api.load(course, parkCar(effectiveCar(car, defaultCarMod())));
@@ -213,12 +210,12 @@ function sync() {
     return loadCourse();
   }
   board();
+  refreshGhosts();
 }
 /** Back to (or repaint) the online page: lobby, waiting, standings or an error. */
 function show() {
   if (run || session?.state?.phase === "results") api.clearToast();
   friends.clear();
-  driving = null;
   if (run) {
     run = null;
     api.closeDialog();
@@ -244,11 +241,8 @@ export function onFinish(event) {
   if (event.win) {
     progress.k = mine.k + 1;
     session.finish(mine.k);
-    if (driving) {
-      sendPose(driving, true); // the others see me come to rest in the bay
-      const rest = [driving.time, driving.x, driving.y, driving.z, driving.h];
-      session.sendRun(mine.k, packRun(driving.ghostSamples, rest));
-    }
+    friends.clear(); // I have moved on: the friends still on this course are out of my sight
+    api.redraw();
     api.sound.fx("parked");
     api.sound.fx("win");
     api.toast(progress.k < total ? `Parkur ${progress.k}/${total} tamam!` : "Bitirdin!", "check");
@@ -337,20 +331,26 @@ export function frame(drive) {
     board();
   }
   tuck(drive);
-  driving = drive;
   sendPose(drive);
   showGhosts(drive);
 }
 
 // ---- Friends' ghosts ----
-function sendPose(drive, force = false) {
+function sendPose(drive) {
   if (!run || !session?.state) return;
   const now = performance.now();
   const place = `${drive.x.toFixed(2)},${drive.z.toFixed(2)},${drive.h.toFixed(2)}`;
-  if (!force && now - poseAt < (place === stood ? GHOST.sendStill : GHOST.sendMoving) - 4) return;
+  if (now - poseAt < (place === stood ? GHOST.sendStill : GHOST.sendMoving) - 4) return;
   poseAt = now;
   stood = place;
   session.sendPose(packPose(session.state.matchId, run.k, attempt, session.now() - session.state.startAt, drive));
+}
+/** While the driving loop stands still (a failed course), a friend who moves on must still vanish. */
+function refreshGhosts() {
+  const drive = api.drive();
+  if (!run || !session?.state || !drive || drive.status === "run") return;
+  showGhosts(drive);
+  api.redraw();
 }
 function showGhosts(drive) {
   const view = api.view(),
@@ -361,8 +361,9 @@ function showGhosts(drive) {
     if (globalThis.PARKSHIFT_TEST) Object.assign(PARKSHIFT_TEST, { ghosts: [], ghostMeshes: 0 });
     return;
   }
-  const list = session.ghosts
-    .ghosts({ players: state.players, me: session.me, k: run.k, attempt, time: drive.time, now: Date.now() })
+  // None once I have parked this course (I have moved on), and none while my picture of the room is stale.
+  const here = session.status === "ok" && progress.k <= run.k;
+  const list = (here ? session.ghosts.ghosts({ players: state.players, me: session.me, k: run.k, now: Date.now() }) : [])
     .map((g) => ({ ...g, car: parkCar(effectiveCar(CARS.find((c) => c.id === g.carId) || CARS[0], defaultCarMod())) }));
   const goal = drive.course.goal;
   const before = globalThis.PARKSHIFT_TEST && performance.now();
@@ -375,7 +376,7 @@ function showGhosts(drive) {
       ghosts: shown.map(({ car, ...g }) => ({ ...g, carId: car.id, width: car.width, length: car.length })),
       ghostCost: performance.now() - before,
       ghostAt: Date.now(), // when these positions were worked out
-      ghostMeshes: view.scene?.children.filter((o) => o.name === "friend-ghost").length ?? 0,
+      ghostMeshes: view.scene?.children.filter((o) => o.name === "friend-ghost" && o.visible).length ?? 0,
     });
 }
 
@@ -557,7 +558,10 @@ export function init(hooks) {
   // A pause sheet stops the frames but the car is still on the course. A hidden or locked page stays
   // quiet, and its ghost fades out for the others.
   // Checked twice per period: a timer that fires a millisecond early must not double the silence.
-  setInterval(() => !document.hidden && driving && performance.now() - poseAt >= GHOST.sendStill && sendPose(driving), GHOST.sendStill / 2);
+  setInterval(() => {
+    const drive = run && progress.k <= run.k && api.drive(); // not once I have parked this course
+    if (drive && !document.hidden && performance.now() - poseAt >= GHOST.sendStill) sendPose(drive);
+  }, GHOST.sendStill / 2);
   const wake = () => {
     if (document.hidden || !session) return;
     session.wake?.();

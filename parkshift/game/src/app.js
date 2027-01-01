@@ -1515,6 +1515,9 @@ function init() {
     sound,
     screen: () => S.screen,
     view: () => S.view,
+    drive: () => S.drive,
+    // One more picture while the driving loop is stopped.
+    redraw: () => S.drive && S.screen === "game" && !anim && S.view.render(S.drive, 0.016, getCamMode()),
   });
   if (globalThis.PARKSHIFT_TEST) Object.assign(globalThis.PARKSHIFT_TEST, { drive: () => S.drive, project: (x, y, z) => S.view.screenPoint?.(x, y, z) });
 }

@@ -244,9 +244,10 @@ function addSpoiler(v) {
 }
 
 /** Cars are what the player looks at: they keep full detail on every tier. */
-export function carModel(car) {
+/** `simple` builds the same car from fewer triangles (friends' ghosts on weak devices). */
+export function carModel(car, simple = false) {
   const lite = Kit.lite;
-  Kit.lite = false;
+  Kit.lite = simple;
   try {
     return buildCar(car);
   } finally {

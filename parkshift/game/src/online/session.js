@@ -1,7 +1,7 @@
 // A player's view of one room: the host owns the Room and is the only authority; clients mirror its
 // snapshots. Both sides expose the same object to the UI. The transport is injected (see peer.js).
 import { Room, readState, PROTO, TIMES as RULE_TIMES, makeCode, cleanNick } from "./match.js";
-import { GHOST, GhostBook, GhostRelay, validPose, unpackRun, runChunks } from "./ghost.js";
+import { GHOST, GhostBook, GhostRelay, validPose } from "./ghost.js";
 
 const NET_TIMES = {
   ping: 2000,
@@ -47,7 +47,6 @@ export function hostSession({ nick, build, courseIds, carIds, transport, onChang
   const local = {
     send(m) {
       if (m.t === "gs") s.ghosts.poses(m.l, Date.now(), s.me);
-      else if (m.t === "run") s.ghosts.run(m, s.me);
     },
   };
 
@@ -94,12 +93,11 @@ export function hostSession({ nick, build, courseIds, carIds, transport, onChang
           }
         link.send({ t: "welcome", you: info.id, state: room.snapshot(), now: Date.now() });
         broadcast();
-        relay.add(info.id, link);
-        return relay.welcome(info.id, room);
+        return relay.add(info.id, link);
       }
       if (m.t === "ping") link.send({ t: "pong", echo: m.at, now: Date.now() });
       else if (m.t === "done") changed(room.done(info.id, m.k, m.at, m.m));
-      else if (m.t === "g" || m.t === "run") relay.receive(info.id, m, room);
+      else if (m.t === "g") relay.receive(info.id, m, room);
       else if (m.t === "bye") {
         relay.remove(info.id);
         links.delete(link);
@@ -155,9 +153,6 @@ export function hostSession({ nick, build, courseIds, carIds, transport, onChang
   s.endRace = () => changed(room.endRace());
   s.finish = (k) => changed(room.done(s.me, k, Date.now()));
   s.sendPose = (p) => s.status === "ok" && relay.receive(s.me, { t: "g", p }, room);
-  s.sendRun = (k, flat) => {
-    if (s.status === "ok") for (const chunk of runChunks(room.matchId, k, flat)) relay.receive(s.me, chunk, room);
-  };
   s.wake = () => {
     if (s.status !== "ok") return;
     server.wake();
@@ -179,7 +174,7 @@ export function hostSession({ nick, build, courseIds, carIds, transport, onChang
 }
 
 /**
- * `saved` = { token, matchId, times, runs } from an earlier visit to the same room (same tab), so a
+ * `saved` = { token, matchId, times } from an earlier visit to the same room (same tab), so a
  * reloaded page takes its own seat back with its unsent finishes. `onSave` receives that record.
  */
 export function joinSession({ code, nick, build, transport, onChange, saved, onSave = () => {} }) {
@@ -188,9 +183,6 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
   const token = saved?.token || makeToken();
   let matchId = saved?.matchId || 0,
     finishes = Array.isArray(saved?.times) ? saved.times : [],
-    // Recordings the host has not confirmed yet: k -> flat run.
-    runs = new Map(Object.entries(saved?.runs || {}).filter(([, flat]) => unpackRun(flat)).map(([k, flat]) => [Number(k), flat])),
-    sentRuns = new Set(), // already on their way over the current link
     link = null,
     timer = 0,
     rx = Date.now(),
@@ -203,7 +195,7 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
     best = { rtt: Infinity, at: 0 };
   s.code = code;
   s.now = () => Date.now() + offset;
-  const save = () => onSave({ code, token, nick, matchId, times: finishes, runs: Object.fromEntries(runs) });
+  const save = () => onSave({ code, token, nick, matchId, times: finishes });
   save();
 
   const close = (reason) => {
@@ -223,15 +215,6 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
     s.emit();
   };
 
-  const flushRuns = () => {
-    const me = s.self;
-    if (!link || !me || s.state.phase !== "race" || s.state.matchId !== matchId) return;
-    for (const [k, flat] of runs)
-      if (k < me.done.length && !sentRuns.has(k)) {
-        sentRuns.add(k);
-        for (const chunk of runChunks(matchId, k, flat)) link.send(chunk);
-      }
-  };
   const flush = () => {
     const me = s.self;
     if (!me || s.state.phase !== "race" || s.state.matchId !== matchId) return;
@@ -243,13 +226,10 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
     if (state.phase === "race" && state.matchId !== matchId) {
       matchId = state.matchId;
       finishes = [];
-      runs.clear();
-      sentRuns.clear();
       save();
     }
     s.ghosts.sync(state.matchId);
     flush();
-    flushRuns();
   };
 
   async function dial() {
@@ -266,7 +246,6 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
     trying = false;
     if (s.status === "closed") return next.close();
     link = next;
-    sentRuns.clear();
     const opened = Date.now();
     rx = opened;
     next.onClose = () => {
@@ -289,10 +268,7 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
         take(m.state);
         s.emit();
       } else if (m.t === "gs") s.ghosts.poses(m.l, rx, s.me);
-      else if (m.t === "run") s.ghosts.run(m, s.me);
-      else if (m.t === "run-ok") {
-        if (m.m === matchId && runs.delete(m.k)) save();
-      } else if (m.t === "pong") {
+      else if (m.t === "pong") {
         const rtt = rx - m.echo;
         // Keep the sample with the shortest round trip; refresh it now and then.
         if (rtt <= best.rtt * 1.2 || rx - best.at > 20000) {
@@ -335,12 +311,6 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
   };
   s.sendPose = (p) => {
     if (s.status === "ok" && link && validPose(p) && !(link.buffered > GHOST.maxBuffered)) link.send({ t: "g", p });
-  };
-  s.sendRun = (k, flat) => {
-    runs.set(k, flat);
-    sentRuns.delete(k);
-    save();
-    flushRuns();
   };
   s.wake = () => {
     if (s.status === "ok") {

@@ -43,6 +43,17 @@ async function player(name, device, url = URL_, seed = 0) {
     globalThis.PARKSHIFT_BROKER = broker;
     globalThis.PARKSHIFT_TEST = { auto: false, speed: 1 };
   }, { host: "127.0.0.1", port: brokerPort, path: "/", secure: false, config: { iceServers: [] } });
+  // Every connection the page makes, so that a test can cut the network under its feet.
+  await context.addInitScript(() => {
+    const Real = globalThis.RTCPeerConnection;
+    globalThis.__connections = [];
+    globalThis.RTCPeerConnection = class extends Real {
+      constructor(...args) {
+        super(...args);
+        globalThis.__connections.push(this);
+      }
+    };
+  });
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && !/WebSocket|ERR_INTERNET|Could not connect to peer/.test(m.text()) && errors.push(`${name}: ${m.text()}`));
@@ -85,7 +96,7 @@ const record = (page) =>
     const tick = () => {
       const d = PARKSHIFT_TEST.drive();
       if (d && window.trail === out) {
-        out.push({ at: Date.now(), ghostAt: PARKSHIFT_TEST.ghostAt, x: d.x, z: d.z, time: d.time, ghosts: PARKSHIFT_TEST.ghosts || [] });
+        out.push({ at: Date.now(), ghostAt: PARKSHIFT_TEST.ghostAt, x: d.x, z: d.z, time: d.time, status: d.status, course: d.course.id, ghosts: PARKSHIFT_TEST.ghosts || [] });
         requestAnimationFrame(tick);
       }
     };
@@ -98,6 +109,46 @@ const interpolate = (list, key, t) => {
   const a = list[i - 1], b = list[i], u = (t - a[key]) / (b[key] - a[key] || 1);
   return { x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u };
 };
+
+/** Exactly these friends are drawn here: ghosts, their models and their name tags. */
+const seesOnly = (page, names, timeout = 60000) =>
+  until(
+    page,
+    `only [${names}]`,
+    (names) =>
+      (PARKSHIFT_TEST.ghosts || []).map((g) => g.nick).sort().join() === [...names].sort().join() &&
+      (PARKSHIFT_TEST.ghostMeshes || 0) === names.length &&
+      document.querySelectorAll(".ghost-tag").length === names.length,
+    names,
+    timeout,
+  );
+/** Drives this page's car into the bay, lets go on the next course; returns the moment it was parked. */
+async function parkAndMoveOn(page) {
+  const { course } = await me(page);
+  await record(page);
+  await autodrive(page);
+  await until(page, "next course", (id) => PARKSHIFT_TEST.drive().course.id !== id, course, 120000);
+  await autodrive(page, false);
+  await driving(page);
+  return (await trail(page)).find((s) => s.status !== "run").at;
+}
+/** How long after `since` this page last drew `nick`, in ms (from its recorded frames). */
+async function goneAfter(page, nick, since) {
+  const frames = await trail(page);
+  const last = frames.findLastIndex((f) => f.ghosts.some((g) => g.nick === nick));
+  assert.ok(last >= 0 && last + 1 < frames.length, `${page.who}: ${nick} was seen and then gone`);
+  return frames[last + 1].at - since;
+}
+/** The ghost of `other` stands where that car really is. */
+async function inPlace(page, other) {
+  await until(
+    page,
+    `${other.who} at their live position`,
+    ([nick, x, z]) => PARKSHIFT_TEST.ghosts.some((g) => g.nick === nick && Math.hypot(g.x - x, g.z - z) < 0.3),
+    await me(other).then((real) => [other.who, real.x, real.z]),
+    15000,
+  );
+}
 
 async function room(host, guests) {
   await tap(host, '[data-nav="online"]');
@@ -199,42 +250,6 @@ try {
   await until(phone, "friend returns", () => PARKSHIFT_TEST.ghosts.some((g) => g.nick === "Görkem"), null, 15000);
   console.log("✓ locked screen: ghost fades out and comes back");
 
-  // ---- The recorded run ----
-  await record(host);
-  await autodrive(host);
-  await until(host, "course 2", (id) => PARKSHIFT_TEST.drive().course.id !== id, (await me(host)).course, 120000);
-  await autodrive(host, false);
-  // Only the first course: the car may have rolled on the next one before the driver let go.
-  const driven = await trail(host),
-    next = driven.findIndex((s, i) => i && s.time < driven[i - 1].time);
-  const recorded = driven.slice(0, next < 0 ? undefined : next).filter((s, i, all) => i && s.time > all[i - 1].time && all[i - 1].time > 0);
-  assert.ok((await me(phone)).time === 0);
-  await until(phone, "replay at my start", () => PARKSHIFT_TEST.ghosts.some((g) => g.nick === "Ayşe" && g.source === "replay"), null, 10000);
-  await record(phone);
-  await autodrive(phone);
-  await until(phone, "drive", () => PARKSHIFT_TEST.drive().time > 1.2);
-  await autodrive(phone, false); // I hang back; her recording drives on ahead
-  await until(phone, "recording ahead of me", () => PARKSHIFT_TEST.ghosts.some((g) => g.nick === "Ayşe" && g.source === "replay" && g.opacity > 0.15 && g.tag), null, 30000);
-  await shot(phone, "03-replay-phone");
-  await until(phone, "drive on", () => PARKSHIFT_TEST.drive().time > 6);
-  {
-    const d = (await trail(phone))
-      .map((s) => [s, s.ghosts.find((g) => g.nick === "Ayşe")])
-      .filter(([s, g]) => g?.source === "replay" && s.time > 0.5 && s.time < recorded.at(-1).time)
-      .map(([s, g]) => {
-        // drawn one frame after it was computed
-        const p = interpolate(recorded, "time", s.time);
-        return p ? Math.hypot(g.x - p.x, g.z - p.z) : 0;
-      });
-    const error = d.reduce((a, b) => a + b, 0) / d.length;
-    console.log(`  replay: mean error ${error.toFixed(2)} m over ${d.length} frames`);
-    assert.ok(d.length > 15 && error < 0.6, "replay runs on my clock");
-  }
-  await tap(phone, '[data-action="pause"]');
-  await tap(phone, '#modal [data-action="retry"]');
-  await until(phone, "replay restarts", () => PARKSHIFT_TEST.drive().time === 0 && PARKSHIFT_TEST.ghosts.some((g) => g.nick === "Ayşe" && g.source === "replay" && Math.hypot(g.x - PARKSHIFT_TEST.drive().x, g.z - PARKSHIFT_TEST.drive().z) < 1.5), null, 8000);
-  console.log("✓ finished friend: recorded run replays from my own start, again after my retry");
-
   // ---- The switch ----
   const toggle = async () => {
     await tap(phone, '[data-action="pause"]');
@@ -259,17 +274,84 @@ try {
   await seesAll(phone, 2);
   console.log("✓ switch: on by default, off removes ghosts and tags, on brings them back");
 
-  await wide.reload();
-  await driving(wide);
-  await until(wide, "recording re-sent after a reload", () => PARKSHIFT_TEST.ghosts?.some((g) => g.nick === "Ayşe" && g.source === "replay"), null, 30000);
-  await seesAll(wide, 2);
-  console.log("✓ reload mid-race: ghosts and recordings are back");
+  // ---- Different courses: nothing at all ----
+  {
+    await Promise.all([record(phone), record(wide)]);
+    const parked = await parkAndMoveOn(host);
+    await seesOnly(host, []);
+    await seesOnly(phone, ["Görkem"]);
+    await seesOnly(wide, ["Işıl"]);
+    const late = await Promise.all([phone, wide].map((p) => goneAfter(p, "Ayşe", parked)));
+    console.log(`  moved on: gone ${late.join(" / ")} ms after parking`);
+    assert.ok(late.every((ms) => ms < 1500), "disappears at once, not by fading out for lack of news");
+    // Ayşe drives about on the second course: still nothing either way.
+    await Promise.all([record(host), record(phone)]);
+    await autodrive(host);
+    await until(host, "drive", () => PARKSHIFT_TEST.drive().time > 3);
+    await autodrive(host, false);
+    await sleep(1500);
+    assert.ok((await trail(host)).every((f) => !f.ghosts.length), "nobody else is on my course");
+    assert.ok((await trail(phone)).every((f) => !f.ghosts.some((g) => g.nick === "Ayşe")), "she is on another course");
+    await shot(host, "06-alone-on-course-2");
+  }
+  console.log("✓ different course numbers: no ghost, no tag, in either direction; no replay");
+
+  // ---- Catching up ----
+  await parkAndMoveOn(phone);
+  await seesOnly(phone, ["Ayşe"]);
+  await seesOnly(host, ["Işıl"]);
+  await seesOnly(wide, []);
+  await inPlace(phone, host);
+  await inPlace(host, phone);
+  await shot(phone, "07-caught-up");
+  console.log("✓ catching up: both see each other again, live, where they are");
+
+  // ---- Retry while together ----
+  await tap(host, '[data-action="pause"]');
+  await tap(host, '#modal [data-action="retry"]');
+  await until(host, "at the start", () => PARKSHIFT_TEST.drive().time === 0);
+  await inPlace(phone, host);
+  await seesOnly(phone, ["Ayşe"]);
+  console.log("✓ retry on the same course: the ghost restarts with the friend");
+
+  // ---- The connection drops under a page that stays open ----
+  await phone.evaluate(() => __connections.splice(0).forEach((c) => c.close()));
+  await seesOnly(host, [], 20000);
+  await seesOnly(phone, [], 20000);
+  await until(phone, "reconnected", () => PARKSHIFT_TEST.ghosts.some((g) => g.nick === "Ayşe") && __connections.some((c) => c.connectionState === "connected"), null, 60000);
+  await seesOnly(host, ["Işıl"]);
+  await inPlace(phone, host);
+  console.log("✓ dropped connection: ghosts go, and come back after the reconnect");
+
+  // ---- The tab goes away and comes back ----
+  const link = phone.url();
+  await phone.goto("about:blank");
+  await seesOnly(host, [], 20000);
+  await phone.goto(link);
+  await driving(phone);
+  await seesOnly(phone, ["Ayşe"]);
+  await seesOnly(host, ["Işıl"]);
+  await inPlace(phone, host);
+  console.log("✓ closed and reopened: same seat, same course, ghosts are back");
+
+  // ---- One moves on ----
+  {
+    await record(host);
+    const parked = await parkAndMoveOn(phone);
+    await seesOnly(host, []);
+    await seesOnly(phone, []);
+    const late = await goneAfter(host, "Işıl", parked);
+    console.log(`  moved on: gone ${late} ms after parking`);
+    assert.ok(late < 1500);
+  }
+  await seesOnly(wide, []);
+  console.log("✓ moving on: the ghost disappears at once");
 
   // ---- To the finish ----
   for (const p of everyone) await autodrive(p, true, 5);
   await Promise.all(everyone.map((p) => until(p, "results", () => /Rövanş|Sonuç/i.test(document.body.innerText), null, 240000)));
   for (const p of everyone) assert.equal(await p.locator(".ghost-tag").count(), 0);
-  await shot(host, "06-results");
+  await shot(host, "08-results");
   for (const p of everyone) await autodrive(p, false);
   await tap(host, '[data-relay="rematch"]');
   await until(host, "lobby again", () => document.querySelector('[data-relay="start"]'));
@@ -277,7 +359,6 @@ try {
   await tap(host, '[data-relay="start"]');
   await Promise.all(everyone.map(driving));
   await Promise.all(everyone.map((p) => seesAll(p, 2)));
-  for (const p of everyone) assert.ok((await ghosts(p)).every((g) => g.source === "live"), "no recording from the last match");
   await Promise.all(everyone.map(go));
   await tap(wide, '[data-action="pause"]');
   await tap(wide, '#modal [data-relay="askLeave"]');
@@ -308,7 +389,7 @@ try {
         real = await me(other);
       if (g) assert.ok(g.carId === real.car && Math.abs(g.width - real.width) < 1e-6);
       const d = g ? Math.hypot(g.x - real.x, g.z - real.z) : Infinity;
-      if (!(d < 0.3)) off.push([other.who, d, real.time, g?.source]);
+      if (!(d < 0.3)) off.push([other.who, d, real.time]);
     }
     if (!off.length) break;
   }
@@ -320,8 +401,8 @@ try {
   console.log(`  name tags placed: ${tagged.filter((g) => g.tag).length}/7`);
   assert.ok(tagged.filter((g) => g.tag).length >= 6, "names stay readable in a crowd");
   assert.equal(await covering(eight[0]), 0);
-  await shot(eight[0], "07-eight-desktop");
-  await shot(eight[1], "08-eight-phone");
+  await shot(eight[0], "09-eight-desktop");
+  await shot(eight[1], "10-eight-phone");
   const cost = await eight[0].evaluate(async () => {
     const all = [];
     for (let i = 0; i < 60; i++) await new Promise((r) => requestAnimationFrame(() => (all.push(PARKSHIFT_TEST.ghostCost), r())));
@@ -329,6 +410,43 @@ try {
   });
   console.log(`✓ eight players: seven ghosts each, in place; ghost work per frame ${cost.toFixed(2)} ms (median, host)`);
   assert.ok(cost < 8);
+  for (const p of eight) await p.context().close();
+
+  // ---- A device without WebGL: the flat view ----
+  {
+    const first = await player("Tam", DESKTOP, URL_, SEED + 2);
+    const [full] = await room(first, []).catch(() => [first]);
+    const link = await full.inputValue("#relay-link");
+    const context = await browser.newContext({ reducedMotion: "reduce", ...PHONE });
+    await context.addInitScript((broker) => {
+      globalThis.PARKSHIFT_BROKER = broker;
+      globalThis.PARKSHIFT_TEST = { auto: false, speed: 1 };
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+        return /webgl/.test(kind) ? null : real.call(this, kind, ...rest);
+      };
+    }, { host: "127.0.0.1", port: brokerPort, path: "/", secure: false, config: { iceServers: [] } });
+    const flat = await context.newPage();
+    flat.who = "Düz";
+    flat.on("pageerror", (e) => errors.push(`Düz: ${e.message}`));
+    await flat.goto(link);
+    await flat.fill("#relay-nick", "Düz");
+    await flat.press("#relay-nick", "Enter");
+    await until(full, "lobby", () => document.body.innerText.includes("2/8"));
+    await tap(full, '[data-relay="start"]');
+    await Promise.all([full, flat].map(driving));
+    await until(flat, "a flat ghost", () => PARKSHIFT_TEST.ghosts?.length === 1 && PARKSHIFT_TEST.ghosts[0].nick === "Tam");
+    await Promise.all([full, flat].map(go));
+    await autodrive(full);
+    await until(full, "drive", () => PARKSHIFT_TEST.drive().time > 3);
+    await autodrive(full, false);
+    await inPlace(flat, full);
+    await sleep(800);
+    await shot(flat, "11-flat-view");
+    await parkAndMoveOn(full);
+    await until(flat, "gone in the flat view too", () => PARKSHIFT_TEST.ghosts.length === 0);
+    console.log("✓ flat view: the ghost is drawn at the friend's position and goes when they move on");
+  }
   assert.deepEqual(errors, []);
   console.log("✓ ghost end-to-end passed");
 } catch (e) {

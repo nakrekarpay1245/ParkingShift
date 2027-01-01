@@ -982,6 +982,7 @@ export class View3D {
     this.el.setAttribute("aria-label", "Üç boyutlu sürüş parkuru");
     const gl = this.el.getContext("webgl2", {
       antialias: !isSoftwareGl,
+      stencil: true, // friends' ghosts mask their outline with it
       alpha: false,
       powerPreference: "high-performance",
     });
@@ -2575,7 +2576,7 @@ export class View3D {
     if (!this.backupWanted) return;
     const enabled = this.r.shadowMap.enabled;
     this.r.shadowMap.enabled = false;
-    this.r.setRenderTarget((this.backupRT ||= new T.WebGLRenderTarget(BACKUP_W, BACKUP_H)));
+    this.r.setRenderTarget((this.backupRT ||= new T.WebGLRenderTarget(BACKUP_W, BACKUP_H, { stencilBuffer: true })));
     this.r.compile(this.scene, this.backupCam);
     this.r.setRenderTarget(null);
     this.r.shadowMap.enabled = enabled;
@@ -2590,7 +2591,7 @@ export class View3D {
     // Weak devices refresh the small picture less often.
     if (this._backupTimer >= (this.tier.name === "high" ? 0.085 : 0.15) && !this._backupBusy) {
       this._backupTimer = 0;
-      this.backupRT ||= new T.WebGLRenderTarget(w, h);
+      this.backupRT ||= new T.WebGLRenderTarget(w, h, { stencilBuffer: true });
       if (!this._backupTmp) {
         this._backupTmp = document.createElement("canvas");
         this._backupTmp.width = w;
@@ -2660,6 +2661,73 @@ export class View3D {
   }
 }
 // Canvas2D mode shares the exact collision model and artwork. No WebGL requirement.
+/** The flat view's picture of a car, in metres around the origin, nose towards +z. */
+export function drawCar2D(p, car, shadow = true) {
+  const hw = car.width / 2,
+    hl = car.length / 2,
+    mod = car.model || "volt";
+  function rr(x, y, w, h, r, col) {
+    p.fillStyle = col;
+    p.beginPath();
+    p.roundRect(x, y, w, h, r);
+    p.fill();
+  }
+  if (shadow) rr(-hw + 0.1, -hl + 0.18, hw * 2, hl * 2, 0.24, "rgba(8,15,15,.43)");
+  if (mod === "tractor") {
+    for (let side of [-1, 1]) {
+      rr(side * hw - 0.14, hl * 0.45 - 0.28, 0.24, 0.56, 0.06, "#171c1c");
+      rr(side * hw - 0.22, -hl * 0.55 - 0.55, 0.4, 1.1, 0.1, "#171c1c");
+    }
+  } else {
+    for (let side of [-1, 1])
+      for (let e of [-1, 1])
+        rr(side * hw - 0.09, e * hl * 0.57 - 0.31, 0.21, 0.62, 0.07, "#171c1c");
+  }
+  if (mod === "forklift") {
+    rr(-hw, -hl, hw * 2, hl * 1.45, 0.2, car.color);
+    rr(-hw * 0.72, -hl + 0.08, hw * 1.44, 0.42, 0.08, "#222929");
+    for (let s of [-1, 1])
+      rr(s * 0.24 - 0.06, hl * 0.35, 0.12, hl * 0.65, 0.02, "#8f989a");
+    rr(-0.1, -0.1, 0.2, 0.2, 0.1, "#f2b233");
+  } else if (mod === "semi" || mod === "truck" || mod === "tow" || mod === "fire") {
+    rr(-hw, -hl, hw * 2, hl * 2, 0.16, car.color);
+    rr(-hw * 0.92, -hl + 0.1, hw * 1.84, hl * 1.15, 0.08, mod === "semi" ? "#dfe6e2" : mod === "fire" ? "#d1342c" : "#3a4242");
+    rr(-hw * 0.88, hl * 0.25, hw * 1.76, hl * 0.66, 0.12, "#293d45");
+    rr(-hw * 0.8, hl * 0.32, hw * 1.6, hl * 0.44, 0.08, car.color);
+    if (mod === "fire") rr(-0.18, -hl + 0.2, 0.36, hl * 1.3, 0.03, "#bcc5c7");
+    if (mod === "tow") rr(-0.45, hl * 0.25, 0.9, 0.14, 0.04, "#f4b932");
+  } else {
+    rr(-hw, -hl, hw * 2, hl * 2, 0.23, car.color);
+    rr(-hw * 0.89, -hl + 0.09, hw * 1.78, 0.11, 0.04, "#202828");
+    rr(-0.58, hl - 0.106, 1.16, 0.105, 0.03, "#242b2a");
+    for (let k of [-1, 1]) {
+      rr(k * hw * 0.73 - 0.14, hl - 0.221, 0.29, 0.125, 0.03, "#edffe8");
+      rr(k * hw * 0.68 - 0.18, -hl + 0.108, 0.36, 0.08, 0.02, "#c74b37");
+    }
+    if (mod !== "kart") {
+      rr(-hw * 0.84, -hl * 0.59, hw * 1.68, hl * 0.98, 0.21, "#293d45");
+      if (mod !== "roadster" && mod !== "buggy") {
+        rr(
+          -hw * 0.72,
+          -hl * 0.4,
+          hw * 1.44,
+          hl * 0.49,
+          0.1,
+          mod === "togg_t10x" || mod === "togg_t10f" ? "#1b2427" : car.color,
+        );
+      }
+    }
+    if (mod === "police") {
+      rr(-0.52, -0.25, 0.52, 0.18, 0.04, "#ff3b3b");
+      rr(0, -0.25, 0.52, 0.18, 0.04, "#3594ff");
+    } else if (mod === "taxi") {
+      rr(-0.24, -0.22, 0.48, 0.18, 0.04, "#f2b830");
+    } else if (mod === "ambulance") {
+      rr(-0.55, -0.05, 1.1, 0.18, 0.04, "#ff3b3b");
+    }
+  }
+}
+
 export class View2D {
   constructor(holder) {
     this.holder = holder;
@@ -2923,8 +2991,7 @@ export class View2D {
     p.translate(d.x, d.z);
     p.rotate(-d.h);
     let hw = this.car.width / 2,
-      hl = this.car.length / 2,
-      mod = this.car.model || "volt";
+      hl = this.car.length / 2;
     if ((this.car.lights ?? 1) >= 2) {
       p.fillStyle =
         (this.car.lights ?? 1) >= 3
@@ -2939,66 +3006,7 @@ export class View2D {
         p.fill();
       }
     }
-    function rr(x, y, w, h, r, col) {
-      p.fillStyle = col;
-      p.beginPath();
-      p.roundRect(x, y, w, h, r);
-      p.fill();
-    }
-    rr(-hw + 0.1, -hl + 0.18, hw * 2, hl * 2, 0.24, "rgba(8,15,15,.43)");
-    if (mod === "tractor") {
-      for (let side of [-1, 1]) {
-        rr(side * hw - 0.14, hl * 0.45 - 0.28, 0.24, 0.56, 0.06, "#171c1c");
-        rr(side * hw - 0.22, -hl * 0.55 - 0.55, 0.4, 1.1, 0.1, "#171c1c");
-      }
-    } else {
-      for (let side of [-1, 1])
-        for (let e of [-1, 1])
-          rr(side * hw - 0.09, e * hl * 0.57 - 0.31, 0.21, 0.62, 0.07, "#171c1c");
-    }
-    if (mod === "forklift") {
-      rr(-hw, -hl, hw * 2, hl * 1.45, 0.2, this.car.color);
-      rr(-hw * 0.72, -hl + 0.08, hw * 1.44, 0.42, 0.08, "#222929");
-      for (let s of [-1, 1])
-        rr(s * 0.24 - 0.06, hl * 0.35, 0.12, hl * 0.65, 0.02, "#8f989a");
-      rr(-0.1, -0.1, 0.2, 0.2, 0.1, "#f2b233");
-    } else if (mod === "semi" || mod === "truck" || mod === "tow" || mod === "fire") {
-      rr(-hw, -hl, hw * 2, hl * 2, 0.16, this.car.color);
-      rr(-hw * 0.92, -hl + 0.1, hw * 1.84, hl * 1.15, 0.08, mod === "semi" ? "#dfe6e2" : mod === "fire" ? "#d1342c" : "#3a4242");
-      rr(-hw * 0.88, hl * 0.25, hw * 1.76, hl * 0.66, 0.12, "#293d45");
-      rr(-hw * 0.8, hl * 0.32, hw * 1.6, hl * 0.44, 0.08, this.car.color);
-      if (mod === "fire") rr(-0.18, -hl + 0.2, 0.36, hl * 1.3, 0.03, "#bcc5c7");
-      if (mod === "tow") rr(-0.45, hl * 0.25, 0.9, 0.14, 0.04, "#f4b932");
-    } else {
-      rr(-hw, -hl, hw * 2, hl * 2, 0.23, this.car.color);
-      rr(-hw * 0.89, -hl + 0.09, hw * 1.78, 0.11, 0.04, "#202828");
-      rr(-0.58, hl - 0.106, 1.16, 0.105, 0.03, "#242b2a");
-      for (let k of [-1, 1]) {
-        rr(k * hw * 0.73 - 0.14, hl - 0.221, 0.29, 0.125, 0.03, "#edffe8");
-        rr(k * hw * 0.68 - 0.18, -hl + 0.108, 0.36, 0.08, 0.02, "#c74b37");
-      }
-      if (mod !== "kart") {
-        rr(-hw * 0.84, -hl * 0.59, hw * 1.68, hl * 0.98, 0.21, "#293d45");
-        if (mod !== "roadster" && mod !== "buggy") {
-          rr(
-            -hw * 0.72,
-            -hl * 0.4,
-            hw * 1.44,
-            hl * 0.49,
-            0.1,
-            mod === "togg_t10x" || mod === "togg_t10f" ? "#1b2427" : this.car.color,
-          );
-        }
-      }
-      if (mod === "police") {
-        rr(-0.52, -0.25, 0.52, 0.18, 0.04, "#ff3b3b");
-        rr(0, -0.25, 0.52, 0.18, 0.04, "#3594ff");
-      } else if (mod === "taxi") {
-        rr(-0.24, -0.22, 0.48, 0.18, 0.04, "#f2b830");
-      } else if (mod === "ambulance") {
-        rr(-0.55, -0.05, 1.1, 0.18, 0.04, "#ff3b3b");
-      }
-    }
+    drawCar2D(p, this.car);
     p.restore();
     if (g?.oneWay && c.mode !== "race") {
       // Flat fallback for the direction cues: big arrow on the bay, green nose mark on the car.
@@ -3018,19 +3026,31 @@ export class View2D {
       mark(d.x + Math.sin(d.h) * 1.3, d.z + Math.cos(d.h) * 1.3, d.h, 0.8, "#2ee65a");
     }
     for (const o of this.ghosts2d || []) {
+      const w = o.sprite.width / o.sprite.ppm,
+        h = o.sprite.height / o.sprite.ppm;
       p.save();
       p.translate(o.x, o.z);
       p.rotate(-o.h);
+      p.globalAlpha = o.fade;
+      p.drawImage(o.sprite.glow, -w / 2, -h / 2, w, h);
       p.globalAlpha = o.opacity;
-      p.fillStyle = o.color;
-      p.fillRect(-o.car.width / 2, -o.car.length / 2, o.car.width, o.car.length);
+      p.drawImage(o.sprite.car, -w / 2, -h / 2, w, h);
       p.restore();
+      // The name tag, unless it would lie over my car or the goal.
+      const y = o.z - o.car.length / 2 - 0.7;
+      if ([d, g].some((at) => at && Math.abs(at.x - o.x) < 2.2 && Math.abs(at.z - y) < 1.4)) continue;
       p.save();
-      p.globalAlpha = Math.min(1, o.opacity * 2.5);
-      p.fillStyle = o.color;
+      p.globalAlpha = 0.45 + 0.5 * o.fade;
       p.font = "bold 0.8px sans-serif";
       p.textAlign = "center";
-      p.fillText(o.nick, o.x, o.z - o.car.length / 2 - 0.3);
+      p.textBaseline = "middle";
+      const wide = p.measureText(o.nick).width + 0.6;
+      p.fillStyle = o.color;
+      p.beginPath();
+      p.roundRect(o.x - wide / 2, y - 0.55, wide, 1.1, 0.4);
+      p.fill();
+      p.fillStyle = "#fff";
+      p.fillText(o.nick, o.x, y);
       p.restore();
     }
   }
