@@ -14,7 +14,12 @@ Türkçe arayüzlü, tarayıcıda çalışan arcade park ve sürüş oyunu; tek 
 | `src/game.html` | `game/` derlemesinin tek çıktısı (depoya işlenir, elle düzenlenmez) |
 | `index.html`, `src/App.tsx` | `src/game.html`'i tam ekran gösteren React/Vite kabuğu |
 
-Kök dizinde `npm install && npm run build` kabuğu `dist/index.html` olarak derler. Oyun kodunu değiştirdiysen **önce** `game/` içinde `npm run build` çalıştır ve `src/game.html`'i de işle.
+Kök dizinde `npm install && npm run build` kabuğu `build/index.html` olarak derler. Bu tek dosya, Netlify'a veya itch.io'ya elle yüklenebilecek bağımsız sürümü içerir. Oyun kodunu değiştirdiysen **önce** `game/` içinde `npm run build` çalıştır ve `src/game.html`'i de işle.
+
+### Netlify ve itch.io
+
+- **Netlify:** Depoyu bağladıysan `netlify.toml` otomatik olarak `build/` klasörünü publish eder. Elle dağıtımda [Netlify Drop](https://app.netlify.com/drop) sayfasına `build/` klasörünü sürükleyebilirsin.
+- **itch.io:** `build/index.html` dosyasını bir ZIP'in köküne koy, itch.io HTML5 projesine ZIP'i yükle ve sayfa "index.html" dosyasını kullanacak şekilde ayarla.
 
 ## İçerik
 
