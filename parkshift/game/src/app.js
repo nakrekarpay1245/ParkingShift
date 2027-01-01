@@ -1407,8 +1407,10 @@ function init() {
         KeyF: () => act("creep"),
         ShiftLeft: () => act("creep"),
         ShiftRight: () => act("creep"),
-        KeyQ: drive.simGear && (() => hud((d) => d.cycleGear(-1))),
-        KeyE: drive.simGear && (() => hud((d) => d.cycleGear(1))),
+        // Online, E and Q lay the trap in hand; with manual gears they shift and G lays it.
+        KeyQ: drive.simGear ? () => hud((d) => d.cycleGear(-1)) : online.racing() && online.useItem,
+        KeyE: drive.simGear ? () => hud((d) => d.cycleGear(1)) : online.racing() && online.useItem,
+        KeyG: online.racing() && online.useItem,
       }[e.code] || (/^Digit[1-5]$/.test(e.code) && (() => setCamMode(Number(e.code.slice(5)) - 1)));
       if (shortcut) {
         e.preventDefault();
@@ -1438,6 +1440,7 @@ function init() {
       sound.unlock();
       b.setPointerCapture(e.pointerId);
       touchMap.set(e.pointerId, b.dataset.touch);
+      if (b.dataset.touch === "item") online.useItem(); // here, not on click: a second finger fires no click
       b.classList.add("down");
       navigator.vibrate?.(8);
       return;

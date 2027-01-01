@@ -41,6 +41,24 @@ Bilmen gerekenler:
 - **Gizlilik:** hesap, çerez, ölçüm yoktur. Takma ad yalnızca cihazda saklanır ve odadakilere gönderilir. Eşten eşe bağlantı gereği odadakiler ve bağlantı hizmetleri (aracı, STUN/TURN) IP adresini görebilir.
 - Online sonuçlar kariyeri, kredileri ve kayıtları değiştirmez.
 
+### Eşyalar ve tuzaklar
+
+Son parkur dışında her parkur bitişinde bir eşya çıkabilir (oranlar ve süreler tek yerde: `game/src/online/items.js`).
+
+| Sonuç | Olasılık | Etki (yalnızca diğer oyunculara) |
+| --- | --- | --- |
+| Boş | %50 | — |
+| Buz | %18 | 4 sn boyunca hız en çok ~8 km/sa |
+| Yağ | %17 | içindeyken ve çıktıktan 3 sn sonra lastikler kayar |
+| Çivi | %11 | 7 sn patlak lastik: o yana çeker, hız ~15 km/sa |
+| Mayın | %4 | araç havaya uçar, aynı parkur baştan; saat işler |
+
+- Elde tek eşya tutulur; yenisi eskisinin yerine geçer. Diğerleri görmez.
+- **E** veya **Q** (dokunmatikte eşya düğmesi; manuel vites açıksa **G**) tuzağı arabanın olduğu yere kurar. Start ve park alanına kurulamaz.
+- Tuzak 15 sn sonra kaybolur; her oyuncuyu en çok bir kez yakalar.
+- Sonuç penceresi (1,3 sn) yarış süresinden düşülür. Pencere `game/src/online/roll_popup.js` içindeki tek fonksiyondur (sonuç girer, animasyon bitince döner).
+- Eşyayı ve tuzak ömrünü oda sahibi belirler ve doğrular; teması oyuncunun cihazı bildirir. Protokol sürümü 4.
+
 ## GitHub Pages'te yayınlama
 
 Arkadaşların aynı bağlantıyı açabilsin diye oyunu bir kez yayınla:
@@ -113,7 +131,7 @@ Node.js 20+:
 ```sh
 cd game
 npm install
-npm test                          # fizik, kayıt ve kampanya (her bölüm gerçek fizikle sürülür)
+npm test                          # fizik, kayıt, kampanya, online kurallar ve tuzaklar
 npm run build                     # ../src/game.html üretir
 npx playwright install chromium   # online uçtan uca testi için bir kez
 npm run test:online               # gerçek tarayıcılarla tam online yarış (PARKSHIFT_PUBLIC=1: genel aracı)
@@ -121,6 +139,7 @@ npm start                         # derlenmiş oyunu yerel ağda sunar (:3000)
 node scripts/solve.mjs [id...]    # park rotalarını ve hedef süreleri yeniden üretir
 node scripts/calibrate.mjs        # drag rakiplerini ve yarış/drag hedef sürelerini yeniden ölçer
 node scripts/audit-levels.mjs     # yerleşim raporu
+node scripts/trap-shots.mjs out    # dört tuzağın yakın plan görüntüsü
 PLAYWRIGHT_DIR=... node scripts/shots.mjs out   # her bölümün tepeden ve takip kamerası görüntüsü
 ```
 

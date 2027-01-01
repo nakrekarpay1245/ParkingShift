@@ -2,6 +2,7 @@
 // snapshots. Both sides expose the same object to the UI. The transport is injected (see peer.js).
 import { Room, readState, PROTO, TIMES as RULE_TIMES, makeCode, cleanNick } from "./match.js";
 import { GHOST, GhostBook, GhostRelay, validPose } from "./ghost.js";
+import { zoneProblem, KINDS } from "./items.js";
 
 const NET_TIMES = {
   ping: 2000,
@@ -25,6 +26,8 @@ function base(role, onChange) {
     code: "",
     hostBuild: "",
     ghosts: new GhostBook(), // what has been heard about the others' cars
+    inv: { m: 0, item: null, rolled: null }, // my own item; the others are never told
+    onTrapNews: () => {}, // who ran into what, and why a trap of mine was refused
     get self() {
       return this.state?.players.find((p) => p.id === this.me) || null;
     },
@@ -32,7 +35,7 @@ function base(role, onChange) {
   };
 }
 
-export function hostSession({ nick, build, courseIds, carIds, transport, onChange, rng }) {
+export function hostSession({ nick, build, courseIds, carIds, transport, onChange, rng, courses = [], roll = globalThis.PARKSHIFT_ROLL }) {
   const times = netTimes();
   const s = base("host", onChange);
   const links = new Map(); // link -> { id, rx }
@@ -47,16 +50,37 @@ export function hostSession({ nick, build, courseIds, carIds, transport, onChang
   const local = {
     send(m) {
       if (m.t === "gs") s.ghosts.poses(m.l, Date.now(), s.me);
+      else if (m.t === "ev" || m.t === "no") s.onTrapNews(m);
     },
+  };
+  function zone(courseId, x, y, z) {
+    const course = courses.find((c) => c.id === courseId);
+    return course ? zoneProblem(course, x, y, z) : "";
+  }
+  // Trap messages from any player, the host included. Who sent it comes from the connection.
+  const trapMessage = (id, m, reply) => {
+    if (m.t === "place") {
+      const why = room.place(id, m.k, m.at, relay.seen(id), m.m);
+      if (why) reply({ t: "no", why });
+      else broadcast();
+    } else if (m.t === "hit") {
+      const trap = room.hit(id, m.id, relay.seen(id), m.m);
+      if (!trap) return;
+      const news = { t: "ev", by: id, id: trap.id, k: trap.k, kind: trap.kind, owner: trap.owner, x: trap.x, y: trap.y, z: trap.z };
+      for (const [link, info] of links) if (info.id && info.id !== id) link.send(news);
+      if (id !== s.me) local.send(news);
+      broadcast();
+    }
   };
 
   s.now = () => Date.now();
   const broadcast = () => {
     s.state = room.snapshot();
+    s.inv = room.inventory(s.me);
     s.ghosts.sync(s.state.matchId);
     relay.sync(room);
     lastSent = Date.now();
-    for (const [link, info] of links) if (info.id) link.send({ t: "state", state: s.state, now: lastSent });
+    for (const [link, info] of links) if (info.id) link.send({ t: "state", state: s.state, inv: room.inventory(info.id), now: lastSent });
     s.emit();
   };
   const changed = (ok) => (ok && broadcast(), ok);
@@ -91,13 +115,14 @@ export function hostSession({ nick, build, courseIds, carIds, transport, onChang
             other.send({ t: "bye", reason: "replaced" });
             other.close();
           }
-        link.send({ t: "welcome", you: info.id, state: room.snapshot(), now: Date.now() });
+        link.send({ t: "welcome", you: info.id, state: room.snapshot(), inv: room.inventory(info.id), now: Date.now() });
         broadcast();
         return relay.add(info.id, link);
       }
       if (m.t === "ping") link.send({ t: "pong", echo: m.at, now: Date.now() });
       else if (m.t === "done") changed(room.done(info.id, m.k, m.at, m.m));
       else if (m.t === "g") relay.receive(info.id, m, room);
+      else if (m.t === "place" || m.t === "hit") trapMessage(info.id, m, (msg) => link.send(msg));
       else if (m.t === "bye") {
         relay.remove(info.id);
         links.delete(link);
@@ -126,7 +151,7 @@ export function hostSession({ nick, build, courseIds, carIds, transport, onChang
   s.ready = (async () => {
     for (let attempt = 0; ; attempt++) {
       const code = makeCode(rng);
-      room = new Room({ code, build, courseIds, carIds, rng, times });
+      room = new Room({ code, build, courseIds, carIds, rng, times, roll, zone });
       s.me = room.join({ token: makeToken(), nick: cleanNick(nick), build, proto: PROTO }).player.id;
       try {
         server = await transport.listen(code, accept);
@@ -153,6 +178,12 @@ export function hostSession({ nick, build, courseIds, carIds, transport, onChang
   s.endRace = () => changed(room.endRace());
   s.finish = (k) => changed(room.done(s.me, k, Date.now()));
   s.sendPose = (p) => s.status === "ok" && relay.receive(s.me, { t: "g", p }, room);
+  s.place = (k, at) => {
+    if (s.status !== "ok") return false;
+    trapMessage(s.me, { t: "place", m: room.matchId, k, at }, local.send);
+    return true;
+  };
+  s.hit = (id) => s.status === "ok" && trapMessage(s.me, { t: "hit", m: room.matchId, id }, local.send);
   s.wake = () => {
     if (s.status !== "ok") return;
     server.wake();
@@ -191,6 +222,7 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
     lastTick = Date.now(),
     trying = false,
     joined = false,
+    unsent = new Set(), // hits the host has not yet confirmed
     offset = 0,
     best = { rtt: Infinity, at: 0 };
   s.code = code;
@@ -221,11 +253,28 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
     const k = me.done.length;
     if (finishes[k] !== undefined) link?.send({ t: "done", m: matchId, k, at: finishes[k] });
   };
+  const confirmHits = (resend) => {
+    for (const id of unsent) {
+      const trap = s.state.traps.find((x) => x.id === id);
+      if (!trap || trap.hit.includes(s.me)) unsent.delete(id);
+      else if (resend) link?.send({ t: "hit", m: matchId, id });
+    }
+  };
+  const inventory = (raw) => {
+    if (!raw) return;
+    const k = raw.rolled?.k;
+    s.inv = {
+      m: Number(raw.m) || 0,
+      item: KINDS.includes(raw.item) ? raw.item : null,
+      rolled: Number.isInteger(k) ? { k, got: KINDS.includes(raw.rolled.got) ? raw.rolled.got : null } : null,
+    };
+  };
   const take = (raw) => {
     const state = (s.state = readState(raw));
     if (state.phase === "race" && state.matchId !== matchId) {
       matchId = state.matchId;
       finishes = [];
+      unsent.clear();
       save();
     }
     s.ghosts.sync(state.matchId);
@@ -261,13 +310,18 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
         s.status = "ok";
         s.me = m.you;
         offset = m.now - (opened + rx) / 2;
+        inventory(m.inv);
         take(m.state);
+        confirmHits(true);
         s.emit();
       } else if (m.t === "state") {
         if (best.rtt === Infinity) offset = m.now - rx;
+        inventory(m.inv);
         take(m.state);
+        confirmHits(false);
         s.emit();
       } else if (m.t === "gs") s.ghosts.poses(m.l, rx, s.me);
+      else if (m.t === "ev" || m.t === "no") s.onTrapNews(m);
       else if (m.t === "pong") {
         const rtt = rx - m.echo;
         // Keep the sample with the shortest round trip; refresh it now and then.
@@ -303,6 +357,15 @@ export function joinSession({ code, nick, build, transport, onChange, saved, onS
     }
   }
 
+  s.place = (k, at) => {
+    if (s.status !== "ok" || !link) return false;
+    link.send({ t: "place", m: matchId, k, at });
+    return true;
+  };
+  s.hit = (id) => {
+    unsent.add(id);
+    if (s.status === "ok") link?.send({ t: "hit", m: matchId, id });
+  };
   s.parked = () => (s.state?.matchId === matchId ? finishes.length : 0);
   s.finish = (k) => {
     finishes[k] = s.now();

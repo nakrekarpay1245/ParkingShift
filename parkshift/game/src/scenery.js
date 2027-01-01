@@ -2002,6 +2002,8 @@ export class View3D {
         drive.health <= 3 ||
         (this.ghostSamples && (drive.moved || this.demo)) ||
         this.ghostsBusy || // friends' ghosts move while my car stands
+        this.trapsBusy || // traps count down, their pieces fly
+        drive.blown ||
         drive.elevators.some((e) => e.state === "moving") ||
         drive.gates.some((g) => g.open > 0 && g.open < 1),
     );
@@ -2068,7 +2070,7 @@ export class View3D {
     p.vehicle.position.set(drive.x, drive.y + 0.02 + (drive.suspY || 0), drive.z);
     p.vehicle.rotation.y = drive.h;
     p.vehicle.rotation.x = drive.slopePitch || 0;
-    p.vehicle.rotation.z = drive.terrainRoll || 0;
+    p.vehicle.rotation.z = drive.blown ? drive.blown.roll : drive.terrainRoll || 0;
     p.body.rotation.z = drive.roll;
     p.body.rotation.x = drive.pitch;
     if (p.nitroFx) {
@@ -3024,6 +3026,23 @@ export class View2D {
       };
       mark(g.x, g.z, g.h, 1.7, "rgba(255,210,58,.85)");
       mark(d.x + Math.sin(d.h) * 1.3, d.z + Math.cos(d.h) * 1.3, d.h, 0.8, "#2ee65a");
+    }
+    // Online traps in the flat view: the ground colour of the trap inside its owner's ring.
+    for (const t of this.traps2d || []) {
+      p.save();
+      p.translate(t.x, t.z);
+      p.beginPath();
+      p.arc(0, 0, t.radius, 0, Math.PI * 2);
+      p.fillStyle = { ice: "#9fdcf8", oil: "#231a30", spikes: "#453b52", mine: "#d8432f" }[t.kind];
+      p.globalAlpha = t.spent ? 0.35 : 0.85;
+      p.fill();
+      p.globalAlpha = 1;
+      p.lineWidth = 0.28;
+      p.strokeStyle = t.color;
+      p.beginPath();
+      p.arc(0, 0, t.radius + 0.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, t.left / t.life));
+      p.stroke();
+      p.restore();
     }
     for (const o of this.ghosts2d || []) {
       const w = o.sprite.width / o.sprite.ppm,

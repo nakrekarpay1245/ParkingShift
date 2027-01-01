@@ -66,6 +66,8 @@ Before that the garage is still reachable through any mode screen or the pause m
 
 `Online` sits next to Settings on Home, also for brand-new players. In a race the HUD gains one thing: the **race board** (clock, then rank · nickname · current course per player). It is a strip under the top buttons on upright screens and a narrow column above the steering buttons on wide ones; the camera insets include it, and it hides itself whenever the car or the goal would be behind it. Its 11–12 px text is the one deliberate exception to the badge minimum: eight rows must fit a phone. Races show no lesson cards, and the pause sheet says the clock keeps running.
 
+**Items and traps:** a held item is a mustard tile above the right-hand pedals (hidden when the hand is empty). Effects show as chips under the top badges with their seconds; each hit has one comic word. A trap on the road carries its owner's colour ring, which empties as it runs out, and a name tag above it.
+
 ## Onboarding
 
 Taught in play, one thing at a time, never blocking input.

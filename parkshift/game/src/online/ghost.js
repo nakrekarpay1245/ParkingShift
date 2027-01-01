@@ -50,10 +50,14 @@ export class GhostRelay {
   remove(id) {
     this.links.delete(id);
   }
+  /** Where player `id` was last heard from, or undefined. */
+  seen(id) {
+    return this.links.get(id)?.seen;
+  }
   sync(room) {
     if (room.matchId === this.matchId) return;
     this.matchId = room.matchId;
-    for (const l of this.links.values()) Object.assign(l, { course: -1, poses: [] });
+    for (const l of this.links.values()) Object.assign(l, { course: -1, poses: [], seen: undefined });
   }
 
   /** A message from player `id` (known from the connection, never from the message). */
@@ -71,6 +75,7 @@ export class GhostRelay {
     if (from.tokens < 1) return;
     from.tokens--;
     from.course = p[1];
+    from.seen = { k: p[1], x: p[4] / 100, z: p[6] / 100, at: t }; // what trap messages are checked against
     for (const [other, l] of this.links)
       if (other !== id && l.course === p[1]) {
         l.poses.push([id, ...p]);

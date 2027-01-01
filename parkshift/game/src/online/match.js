@@ -1,10 +1,12 @@
 // The parking relay as the host sees it. No network and no DOM here: the host feeds events in and
 // broadcasts snapshot() out, so every rule can be tested in Node.
+import { ITEMS, KINDS, rollItem } from "./items.js";
 
-export const PROTO = 3; // 3: live ghosts only, no recorded runs
+export const PROTO = 4; // 4: party items and traps
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
 export const MAX_COURSES = 33;
+export const MAX_TRAPS = 24;
 export const RULES = ["same", "diff"];
 export const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 export const CODE_LENGTH = 5;
@@ -13,7 +15,26 @@ export const TIMES = {
   countdown: 5000,
   lobbyGrace: 30000, // a silent player keeps their lobby seat this long
   raceGrace: 45000, // and is waited for this long during a race
+  trapLife: ITEMS.lifeMs,
+  trapArm: ITEMS.armMs,
 };
+
+// Network allowances: how late a message may be, and how far a car may be from where it was last seen.
+const LATE = 1500, // ms after a trap expired that a hit made on it still counts
+  PLACE_REACH = 4, // m between the trap and the owner's last pose
+  HIT_REACH = 14, // m between the trap and the victim's last pose (the pose may be a moment old)
+  POSE_AGE = 4000;
+
+/** A token bucket per player: `rate` a second, at most `burst` at once. */
+function allow(p, key, rate, burst, t) {
+  const b = (p.buckets[key] ||= { n: burst, at: t });
+  b.n = Math.min(burst, b.n + ((t - b.at) * rate) / 1000);
+  b.at = t;
+  if (b.n < 1) return false;
+  b.n--;
+  return true;
+}
+const num = (v, max) => (Number.isFinite(v) ? Math.max(-max, Math.min(max, v)) : 0);
 
 export const makeCode = (rng = Math.random) =>
   Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[Math.floor(rng() * CODE_ALPHABET.length)]).join("");
@@ -48,6 +69,19 @@ export function readState(raw) {
     rule: raw?.rule === "diff" ? "diff" : "same",
     courses: list(raw?.courses, MAX_COURSES, id),
     startAt: int(raw?.startAt),
+    traps: list(raw?.traps, MAX_TRAPS, (t) => ({
+      id: int(t?.id),
+      k: int(t?.k),
+      owner: int(t?.owner),
+      kind: KINDS.includes(t?.kind) ? t.kind : "ice",
+      x: num(t?.x, 1000),
+      y: num(t?.y, 100),
+      z: num(t?.z, 1000),
+      h: num(t?.h, 10),
+      born: int(t?.born),
+      until: int(t?.until),
+      hit: list(t?.hit, MAX_PLAYERS, int),
+    })),
     players: list(raw?.players, MAX_PLAYERS, (p) => ({
       id: int(p?.id),
       nick: cleanNick(p?.nick),
@@ -71,9 +105,14 @@ export function standings(players, total) {
 }
 
 export class Room {
-  /** courseIds: the whole campaign in order. carIds: the whole catalog. */
-  constructor({ code, build, courseIds, carIds, now = Date.now, rng = Math.random, times = TIMES }) {
-    Object.assign(this, { code, build, courseIds, carIds, now, rng, times });
+  /**
+   * courseIds: the whole campaign in order. carIds: the whole catalog. `roll` draws an item and `zone`
+   * says why a trap may not lie somewhere on a course ("" when it may).
+   */
+  constructor({ code, build, courseIds, carIds, now = Date.now, rng = Math.random, times = TIMES, roll = () => rollItem(rng), zone = () => "" }) {
+    Object.assign(this, { code, build, courseIds, carIds, now, rng, times: { ...TIMES, ...times }, roll, zone });
+    this.traps = [];
+    this.nextTrap = 1;
     this.players = [];
     this.phase = "lobby";
     this.count = 3;
@@ -101,7 +140,7 @@ export class Room {
     let name = cleanNick(nick);
     const taken = (n) => this.players.some((p) => p.nick.toLocaleLowerCase("tr-TR") === n.toLocaleLowerCase("tr-TR"));
     for (let n = 2; taken(name); n++) name = `${[...cleanNick(nick)].slice(0, 10).join("")} ${n}`;
-    const player = { id: this.nextId++, token, nick: name, on: true, left: false, gone: false, awaySince: 0, done: [], cars: [] };
+    const player = { id: this.nextId++, token, nick: name, on: true, left: false, gone: false, awaySince: 0, done: [], cars: [], item: null, rolled: null, buckets: {} };
     this.players.push(player);
     return { ok: true, player };
   }
@@ -141,6 +180,10 @@ export class Room {
         changed = true;
       }
     }
+    // Expired traps stay a moment longer in the books, for hit reports still on their way.
+    const traps = this.traps.length;
+    this.traps = this.traps.filter((trap) => t <= trap.until + LATE);
+    if (this.traps.length !== traps) changed = true;
     return this.settle() || changed;
   }
 
@@ -165,10 +208,11 @@ export class Room {
     const car = () => this.carIds[Math.floor(this.rng() * this.carIds.length)];
     const shared = this.courses.map(car);
     for (const p of this.players) {
-      p.done = [];
+      Object.assign(p, { done: [], item: null, rolled: null, buckets: {} });
       p.cars = this.rule === "same" ? [...shared] : this.courses.map(car);
     }
     this.phase = "race";
+    this.traps = [];
     this.matchId++;
     this.startAt = this.now() + this.times.countdown;
     return true;
@@ -184,8 +228,57 @@ export class Room {
     if (this.now() - this.startAt < floor) return false; // nobody parks in under a second
     p.done.push(Math.round(Math.max(floor, elapsed)));
     p.gone = false;
+    // Every course but the last may win an item; a new one replaces the old, nothing keeps it.
+    if (k < this.courses.length - 1) {
+      const won = this.roll({ player: p, k });
+      const got = KINDS.includes(won) ? won : null;
+      if (got) p.item = got;
+      p.rolled = { k, got };
+    }
     this.settle();
     return true;
+  }
+
+  /** The private part of player `id`'s state: nobody else is told what they hold. */
+  inventory(id) {
+    const p = this.player(id);
+    return { m: this.matchId, item: p?.item ?? null, rolled: p?.rolled ? { ...p.rolled } : null };
+  }
+
+  /**
+   * Player `id` uses their item at `at` = { x, y, z, h } on course number k. `seen` is where the host
+   * last heard their car was: { k, x, z, at }. Returns "" or why not (the item is then kept).
+   */
+  place(id, k, at, seen, matchId = this.matchId) {
+    const p = this.player(id),
+      t = this.now();
+    if (this.phase !== "race" || matchId !== this.matchId || !p || p.left) return "race";
+    if (!allow(p, "place", 1, 2, t)) return "busy";
+    if (!p.item) return "empty";
+    if (t < this.startAt || k !== p.done.length || k >= this.courses.length) return "course";
+    if (![at?.x, at?.y, at?.z, at?.h].every(Number.isFinite)) return "far";
+    if (!seen || seen.k !== k || t - seen.at > POSE_AGE || Math.hypot(seen.x - at.x, seen.z - at.z) > PLACE_REACH) return "far";
+    const why = this.zone(this.courses[k], at.x, at.y, at.z);
+    if (why) return why;
+    const cm = (v) => Math.round(v * 100) / 100;
+    this.traps.push({ id: this.nextTrap++, k, owner: id, kind: p.item, x: cm(at.x), y: cm(at.y), z: cm(at.z), h: cm(Math.atan2(Math.sin(at.h), Math.cos(at.h))), born: t, until: t + this.times.trapLife, hit: [] });
+    if (this.traps.length > MAX_TRAPS) this.traps.shift();
+    p.item = null;
+    return "";
+  }
+
+  /** Player `id` says their car touched a trap. Returns the trap when that is believable, else null. */
+  hit(id, trapId, seen, matchId = this.matchId) {
+    const p = this.player(id),
+      t = this.now();
+    if (this.phase !== "race" || matchId !== this.matchId || !p || p.left) return null;
+    if (!allow(p, "hit", 3, 10, t)) return null;
+    const trap = this.traps.find((x) => x.id === trapId);
+    if (!trap || trap.owner === id || trap.hit.includes(id) || trap.k !== p.done.length) return null;
+    if (t < trap.born + this.times.trapArm - 300 || t > trap.until + LATE) return null;
+    if (!seen || seen.k !== trap.k || t - seen.at > POSE_AGE || Math.hypot(seen.x - trap.x, seen.z - trap.z) > HIT_REACH) return null;
+    trap.hit.push(id);
+    return trap;
   }
 
   /** The race is over when nobody is left to wait for. */
@@ -206,7 +299,8 @@ export class Room {
   toLobby() {
     if (this.phase !== "results") return false;
     this.players = this.players.filter((p) => !p.left && !p.gone);
-    for (const p of this.players) p.done = [];
+    for (const p of this.players) Object.assign(p, { done: [], item: null, rolled: null });
+    this.traps = [];
     this.phase = "lobby";
     return true;
   }
@@ -221,6 +315,7 @@ export class Room {
       rule: this.rule,
       courses: [...this.courses],
       startAt: this.startAt,
+      traps: this.traps.filter((t) => this.now() < t.until).map((t) => ({ ...t, hit: [...t.hit] })),
       players: this.players.map(({ id, nick, on, left, gone, done, cars }) => ({ id, nick, on, left, gone, done: [...done], cars: [...cars] })),
     };
   }

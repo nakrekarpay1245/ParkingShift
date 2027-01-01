@@ -150,6 +150,56 @@ export const SFX = {
   },
   reverseBeep: (g, t) => tone(g, { f: 1150, t, dur: 0.22, vol: 0.05, type: "square", lp: 2000 }),
 
+  // ---- Party items and traps: a drop and a hit for each ----
+  itemWin: (g, t) => {
+    run(g, t, [72, 76, 79, 84], 0.06, { dur: 0.13, vol: 0.12, type: "square", lp: 3200 });
+    bell(g, t + 0.25, midi(96), 0.09, 0.5);
+  },
+  itemNone: (g, t) => run(g, t, [60, 55], 0.12, { dur: 0.14, vol: 0.08, type: "triangle" }),
+  dropIce: (g, t) => {
+    tone(g, { f: 1800, to: 900, t, dur: 0.22, vol: 0.06, type: "sine" });
+    for (let i = 0; i < 4; i++) bell(g, t + 0.22 + i * 0.035, 1900 + i * 420, 0.08, 0.2);
+    hiss(g, { t: t + 0.22, dur: 0.18, vol: 0.12, f: 6500, type: "highpass" });
+  },
+  dropOil: (g, t) => {
+    tone(g, { f: 480, to: 90, t, dur: 0.24, vol: 0.14, type: "sine" });
+    hiss(g, { t: t + 0.2, dur: 0.22, vol: 0.18, f: 700, to: 160, type: "lowpass" });
+    for (let i = 0; i < 3; i++) tone(g, { f: 150 + i * 40, to: 320 + i * 60, t: t + 0.34 + i * 0.09, dur: 0.07, vol: 0.09 });
+  },
+  dropSpikes: (g, t) => {
+    for (let i = 0; i < 7; i++) hiss(g, { t: t + i * 0.04, dur: 0.025, vol: 0.16, f: 3000 + i * 260, q: 7 });
+    bell(g, t + 0.3, 1450, 0.08, 0.25);
+  },
+  dropMine: (g, t) => {
+    thump(g, t + 0.18, 170, 0.25, 0.14);
+    thump(g, t + 0.34, 140, 0.14, 0.1);
+    for (let i = 0; i < 3; i++) tone(g, { f: 1760, t: t + 0.46 + i * 0.13, dur: 0.06, vol: 0.09, type: "square", lp: 4000 });
+  },
+  hitIce: (g, t) => {
+    for (let i = 0; i < 7; i++) bell(g, t + i * 0.045, 2600 - i * 230, 0.09, 0.22);
+    hiss(g, { t, dur: 0.5, vol: 0.14, f: 5200, to: 1600, q: 1.5 });
+    tone(g, { f: 520, to: 190, t: t + 0.1, dur: 0.6, vol: 0.09, type: "triangle", vib: 0.09, vibHz: 16 });
+  },
+  hitOil: (g, t) => {
+    // A slide whistle over a wet skid.
+    tone(g, { f: 380, to: 1250, t, dur: 0.35, vol: 0.14, type: "sine" });
+    tone(g, { f: 1250, to: 300, t: t + 0.35, dur: 0.5, vol: 0.12, type: "sine", vib: 0.06, vibHz: 9 });
+    hiss(g, { t, dur: 0.75, vol: 0.14, f: 900, to: 350, q: 1.4 });
+  },
+  hitSpikes: (g, t) => {
+    hiss(g, { t, dur: 0.07, vol: 0.4, f: 1200, type: "lowpass" });
+    thump(g, t, 220, 0.3, 0.1);
+    hiss(g, { t: t + 0.07, dur: 0.75, vol: 0.18, f: 4200, to: 1400, q: 3 });
+    for (let i = 0; i < 5; i++) thump(g, t + 0.3 + i * 0.16, 100, 0.13, 0.08);
+  },
+  hitMine: (g, t) => {
+    thump(g, t, 110, 0.5, 0.7);
+    hiss(g, { t, dur: 0.9, vol: 0.4, f: 1800, to: 90, q: 0.5, type: "lowpass" });
+    tone(g, { f: 90, to: 32, t, dur: 0.8, vol: 0.25, type: "sawtooth", lp: 420 });
+    for (let i = 0; i < 6; i++) bell(g, t + 0.4 + i * 0.09, 500 + ((i * 397) % 900), 0.045, 0.2);
+    tone(g, { f: 900, to: 300, t: t + 0.25, dur: 0.8, vol: 0.05, type: "triangle", vib: 0.08, vibHz: 14 });
+  },
+
   // ---- Parking ----
   sensor1: (g, t) => tone(g, { f: 980, t, dur: 0.06, vol: 0.16 }),
   sensor2: (g, t) => tone(g, { f: 1250, t, dur: 0.06, vol: 0.18 }),
@@ -237,7 +287,7 @@ export const SFX = {
 };
 
 /** Sounds that must be heard over the music: [how far it dips, for how long]. */
-export const DUCK = { count: [0.5, 0.6], go: [0.5, 0.6], hit: [0.45, 0.5], win: [0.15, 1.6], lost: [0.15, 1.8], parked: [0.3, 0.7], star: [0.5, 0.45], horn: [0.6, 0.5], buy: [0.45, 0.8], lap: [0.55, 0.6], sensor3: [0.55, 0.35], quest: [0.4, 0.7], upgrade: [0.5, 0.8] };
+export const DUCK = { hitMine: [0.2, 1.1], hitSpikes: [0.5, 0.6], hitIce: [0.5, 0.6], hitOil: [0.5, 0.8], itemWin: [0.5, 0.6], count: [0.5, 0.6], go: [0.5, 0.6], hit: [0.45, 0.5], win: [0.15, 1.6], lost: [0.15, 1.8], parked: [0.3, 0.7], star: [0.5, 0.45], horn: [0.6, 0.5], buy: [0.45, 0.8], lap: [0.55, 0.6], sensor3: [0.55, 0.35], quest: [0.4, 0.7], upgrade: [0.5, 0.8] };
 
 export function play(g, name, value, t = g.ctx.currentTime) {
   if (!Object.hasOwn(SFX, name)) return false;

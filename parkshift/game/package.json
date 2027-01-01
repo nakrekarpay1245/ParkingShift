@@ -7,8 +7,8 @@
     "dev": "node server.js",
     "start": "node server.js",
     "build": "node build.mjs",
-    "test:online": "node tests/online-e2e.mjs && node tests/online-ghost-e2e.mjs",
-    "test": "node tests/physics.mjs && node tests/campaign.mjs && node tests/park_fit.mjs && node tests/online.mjs && node tests/online-session.mjs && node tests/online-ghost.mjs"
+    "test:online": "node tests/online-e2e.mjs && node tests/online-ghost-e2e.mjs && node tests/items-e2e.mjs",
+    "test": "node tests/physics.mjs && node tests/campaign.mjs && node tests/park_fit.mjs && node tests/online.mjs && node tests/online-session.mjs && node tests/online-ghost.mjs && node tests/items.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.5",

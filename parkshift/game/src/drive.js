@@ -1,4 +1,5 @@
 import { newRunner, stepDrag } from "./drag.js";
+import { trapStep, blastStep } from "./trap_fx.js";
 import { hasNitro, NITRO_DRIFT_GAIN, NITRO_CORNER_SHARE, NITRO_PASS_GAIN } from "./tuning.js";
 import { CARS, clamp } from "./course.js";
 import { parkCar, modelShape } from "./park_fit.js";
@@ -1617,6 +1618,9 @@ export class Drive {
     if (this.status !== "run") return;
     if (this.drag) return stepDrag(this, dt, keys);
     const car = this.car;
+    // Online traps only; both stay unset in every other mode.
+    if (this.blown) return blastStep(this, dt);
+    const trap = this.trapFx ? trapStep(this.trapFx, dt) : null;
     this.blinkTimer += dt;
 
     // Sync external direct mutations to d.v or d.h (e.g. from unit tests)
@@ -1915,7 +1919,7 @@ export class Drive {
           vLong = approach(
             vLong,
             0,
-            car.brake * brakeMult * weatherBrake * (onIce ? 0.55 : 1) * (onOil ? 0.45 : 1) * dt,
+            car.brake * brakeMult * weatherBrake * (onIce ? 0.55 : 1) * (onOil ? 0.45 : 1) * (trap?.brake ?? 1) * dt,
           );
         } else if (axis && !(this.noBrakes && vLong * axis < -0.35)) {
           const brakingOpp = vLong * axis < 0;
@@ -1925,6 +1929,7 @@ export class Drive {
             (onIce ? 0.78 : 1) *
             (isRain ? 0.92 : 1) *
             (onOil ? 0.65 : 1) *
+            (trap?.accel ?? 1) *
             (this.nitroActive ? 1.9 : 1);
           const rate = brakingOpp
             ? car.brake * raceBrakeMult * (tireLocked ? 0.78 : 1) * weatherBrake * (onIce ? 0.58 : 1)
@@ -1975,6 +1980,8 @@ export class Drive {
         // Minimal air drag while airborne
         vLong *= Math.exp(-0.18 * dt);
       }
+      // A trap's speed limit bites hard at first, but never stops the car dead.
+      if (trap && !this.airborne && Math.abs(vLong) > trap.cap) vLong = approach(vLong, Math.sign(vLong) * trap.cap, (9 + Math.abs(vLong)) * dt);
 
       // Smooth progressive power-steering slew & high-speed attenuation globally
       const baseSteerSpd = clamp((car.steerSpeed || 2.85) * 0.66, 1.55, 3.25);
@@ -2012,6 +2019,7 @@ export class Drive {
           isDrifting = true;
         }
       }
+      if (trap && !this.airborne) dH += trap.yaw(vLong, dH);
       this.h += dH;
 
       // Turning creates lateral slip in the new car frame; tire cornering friction damps lateral slip
@@ -2035,6 +2043,8 @@ export class Drive {
           latGrip = 7.8 * clamp(carGrip, 0.65, 1.25);
           isDrifting = true;
         }
+        if (trap?.oil) latGrip = Math.min(latGrip, 1.5);
+        else if (trap?.ice) latGrip = Math.min(latGrip, 6);
         vLat *= Math.exp(-latGrip * dt);
         if (this.course.race?.compiled) {
           const tq = this.course.race.compiled.queryXZ(this.x, this.z, this.splineIdx);

@@ -20,6 +20,10 @@ const car = (body) =>
   p("M5 31v-7l6-2 5-10h15l7 10 6 3v6z", body) + p("M17 22l3-6h4v6zM28 22v-6h3l4 6z", B, 2) + c(14, 33, 5, C) + c(34, 33, 5, C);
 
 const ART = {
+  iceblock: p("M9 14l15-8 15 8v20l-15 8-15-8z", "#bfe9ff") + p("M9 14l15 8 15-8M24 22v20", "none", 2.5) + p("M14 21v7M30 31l5-3", "none", 3),
+  oil: p("M24 4c7 11 14 17 14 26a14 14 0 0 1-28 0c0-9 7-15 14-26z", "#4a3a5e") + `<path d="M17 30a8 8 0 0 0 6 8" fill="none" stroke="${W}" stroke-width="4"/>`,
+  spikes: r(4, 31, 40, 10, 5, P) + p("M6 31l6-18 6 18zM18 31l6-23 6 23zM30 31l6-18 6 18z", S),
+  mine: p("M24 6v7M8 14l6 5M40 14l-6 5M4 30h7M37 30h7", "none", 4) + c(24, 28, 14, "#5b566e") + c(24, 28, 6, R) + c(22, 26, 1.8, W, 0),
   play: f("M16 10l24 14-24 14z"),
   pause: f("M13 10h7v28h-7zM28 10h7v28h-7z"),
   left: l("M29 10L15 24l14 14"),

@@ -12,6 +12,8 @@ import { standings, readCode, cleanNick, MIN_PLAYERS, MAX_PLAYERS, MAX_COURSES, 
 import * as transport from "./peer.js";
 import { GHOST, packPose } from "./ghost.js";
 import { FriendGhosts } from "./ghost_view.js";
+import { TrapPlay } from "./trap_play.js";
+import { clockCredit } from "./items.js";
 
 // build.mjs replaces the placeholder with a hash of the bundle: equal versions drive equal courses.
 export const BUILD = globalThis.PARKSHIFT_BUILD || "__PS_BUILD__";
@@ -34,7 +36,7 @@ const store = (area, key, value) => {
 
 let api = null,
   session = null,
-  run = null, // the course being driven: { matchId, k, busy }
+  run = null, // the course being driven: { matchId, k, busy, rolling }
   progress = { matchId: 0, k: 0 }, // parked here, maybe not yet confirmed by the host
   lastJoin = null,
   seat = null, // the record that takes our seat back
@@ -47,6 +49,7 @@ let api = null,
   poseAt = 0,
   stood = "";
 const friends = new FriendGhosts();
+let traps = null; // items and traps (built in init, once the game hands over its hooks)
 const form = { nick: cleanNick(store("localStorage", NICK_KEY)?.nick ?? ""), code: "" };
 if (!store("localStorage", NICK_KEY)) form.nick = "";
 
@@ -105,7 +108,8 @@ function host() {
   drop();
   remember();
   lastJoin = null;
-  session = hostSession({ nick: form.nick, build: BUILD, courseIds: courses.map((c) => c.id), carIds: CARS.map((c) => c.id), transport, onChange: changed });
+  session = hostSession({ nick: form.nick, build: BUILD, courses, courseIds: courses.map((c) => c.id), carIds: CARS.map((c) => c.id), transport, onChange: changed });
+  listenForTraps();
   keepAwake(true);
   redraw();
 }
@@ -113,8 +117,13 @@ function join(code, saved = null) {
   drop();
   lastJoin = code;
   session = joinSession({ code, nick: saved?.nick || form.nick, build: BUILD, transport, onChange: changed, saved, onSave: (r) => ((seat = r), note()) });
+  listenForTraps();
   keepAwake(true);
   redraw();
+}
+function listenForTraps() {
+  const mine = session;
+  mine.onTrapNews = (m) => session === mine && traps.news(m, mine, run);
 }
 function submitJoin() {
   remember();
@@ -148,6 +157,8 @@ function leftSeat(code) {
 /** Ends the session, if any, without drawing anything. */
 function drop() {
   friends.clear();
+  traps?.course();
+  traps?.match(0); // another room counts its matches and traps from the start again
   session?.leave();
   session = null;
   run = null;
@@ -173,13 +184,16 @@ function loadCourse() {
   const course = courses.find((c) => c.id === state.courses[run.k]);
   const car = CARS.find((c) => c.id === self.cars[run.k]) || CARS[0];
   run.busy = false;
+  run.rolling = 0;
   friends.clear(); // the previous course's ghosts go with it
+  traps.course(); // and its traps, and whatever was wrong with the car
   attempt = Math.max(attempt + 1, Date.now() % 1e9);
   poseAt = 0;
   api.load(course, parkCar(effectiveCar(car, defaultCarMod())));
   const hud = $(".hud");
   $("#gameframe")?.classList.add("relay-on");
   hud?.insertAdjacentHTML("beforeend", `<div class="relay" id="relay-board" aria-label="Sıralama"></div><div class="relay-count" id="relay-count" role="status" hidden></div>`);
+  traps.mount();
   board();
   api.fit();
   if (!locked()) api.toast(`${run.k + 1}/${state.courses.length} · ${car.name}`, "car");
@@ -216,6 +230,7 @@ function sync() {
 function show() {
   if (run || session?.state?.phase === "results") api.clearToast();
   friends.clear();
+  traps.course();
   if (run) {
     run = null;
     api.closeDialog();
@@ -246,9 +261,15 @@ export function onFinish(event) {
     api.sound.fx("parked");
     api.sound.fx("win");
     api.toast(progress.k < total ? `Parkur ${progress.k}/${total} tamam!` : "Bitirdin!", "check");
-    setTimeout(() => {
+    traps.course();
+    setTimeout(async () => {
       if (run !== mine) return;
       if (progress.k < total) {
+        // The popup: what this course won me. The clock stands still meanwhile.
+        mine.rolling = session.now();
+        board();
+        await traps.reveal(session, mine.matchId, mine.k);
+        if (run !== mine) return;
         mine.k = progress.k;
         loadCourse();
       } else {
@@ -265,6 +286,20 @@ export function onFinish(event) {
 export function retry() {
   if (run && !run.busy) loadCourse();
 }
+/** E, Q (G with manual gears) or the item button. */
+export function useItem() {
+  if (run && session) traps.use(session, run, api.drive(), locked());
+}
+/** A mine: let the car fly, then the same course from its start. The clock never stopped. */
+function blownUp(ms) {
+  const mine = run;
+  mine.busy = true;
+  setTimeout(() => {
+    if (run !== mine) return;
+    loadCourse();
+    api.toast("Baştan! Süre işliyor", "retry");
+  }, ms);
+}
 
 const flag = (p, total) =>
   p.done.length >= total ? icon("check", 14) : p.left ? icon("close", 14) : `${p.done.length + 1}/${total}`;
@@ -273,7 +308,8 @@ function board() {
   if (!el || !session?.state) return;
   const { state } = session,
     total = state.courses.length;
-  const secs = Math.max(0, (session.now() - state.startAt) / 1000);
+  // Popups are not race time: they are taken out, and the clock stands while one is up.
+  const secs = Math.max(0, ((run?.rolling || session.now()) - state.startAt - clockCredit(run?.k ?? 0, total)) / 1000);
   const head = `<li class="head">${session.status === "reconnecting" ? `${icon("retry", 14)}<span>Bağlanıyor…</span>` : `${icon("clock", 14)}<span>${formatTime(secs)}</span>`}</li>`;
   const rows = standings(state.players, total)
     .map((p, i) => `<li class="${p.id === session.me ? "me" : ""} ${p.left || !p.on ? "off" : ""}"><b>${i + 1}</b><span>${esc(p.nick)}</span><em>${flag(p, total)}</em></li>`)
@@ -333,6 +369,12 @@ export function frame(drive) {
   tuck(drive);
   sendPose(drive);
   showGhosts(drive);
+  traps.frame(session, run, drive, locked());
+}
+/** Tell the host where I am this very moment, ahead of a trap message. */
+function freshPose(drive) {
+  poseAt = 0;
+  sendPose(drive);
 }
 
 // ---- Friends' ghosts ----
@@ -401,7 +443,7 @@ function ranking(state) {
   return `<ol class="relay-list ranks">${standings(state.players, total)
     .map((p, i) => {
       const done = p.done.length >= total;
-      const value = done ? formatTime(p.done[total - 1] / 1000) : `${p.done.length}/${total} parkur`;
+      const value = done ? formatTime((p.done[total - 1] - clockCredit(total, total)) / 1000) : `${p.done.length}/${total} parkur`;
       const note = p.left ? "ayrıldı" : !p.on && !done ? "bağlantı yok" : "";
       return `<li class="${p.id === session.me ? "me" : ""} ${p.left ? "off" : ""}"><b>${i + 1}</b>${i === 0 && done ? icon("trophy", 26) : ""}<span>${esc(p.nick)}${note ? `<small>${note}</small>` : ""}</span><em>${value}</em></li>`;
     })
@@ -435,6 +477,7 @@ function lobby() {
     <div class="setting"><b>Parkur sayısı</b><div class="row">${step(-1, "Azalt")}<output id="relay-count-out">${state.count}</output>${step(1, "Artır")}</div></div>
     <div class="setting"><b>Araç kuralı</b><div class="chips">${rule("same", "Aynı araç")}${rule("diff", "Farklı araçlar")}</div></div>
     <p class="note">${state.rule === "same" ? "Her parkurda herkese aynı rastgele araç." : "Her parkurda herkese ayrı rastgele araç."}</p>
+    <p class="note">Parkur bitince tuzak kazanabilirsin: Buz, Yağ, Çivi, Mayın. E veya Q ile (dokunmatikte düğmeyle) arabanın olduğu yere kur.</p>
     ${host ? `${btn("start", "play", "Başlat", "go wide", ready < MIN_PLAYERS ? "disabled" : "")}${ready < MIN_PLAYERS ? `<p class="note">En az ${MIN_PLAYERS} oyuncu gerekir.</p>` : ""}` : `<p class="relay-warn" role="status">Oda sahibinin başlatması bekleniyor…</p>`}`,
   );
 }
@@ -544,6 +587,7 @@ function openLink() {
 
 export function init(hooks) {
   api = hooks;
+  traps = new TrapPlay({ api, freshPose, restart: blownUp });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.repeat && ["relay-nick", "relay-code"].includes(e.target.id)) {
       e.preventDefault();

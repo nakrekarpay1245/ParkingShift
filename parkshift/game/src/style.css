@@ -664,3 +664,43 @@ noscript { position: fixed; inset: 0; z-index: 60; display: grid; place-items: c
 /* Friends' ghosts: name tags over the course, under the HUD, never in the way of a touch. */
 .ghost-tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .ghost-tag { position: absolute; top: 0; left: 0; padding: 1px 7px; border: 2px solid var(--ink); border-radius: 9px; color: #fff; font-size: 12px; font-weight: 800; line-height: 16px; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / 0.55); }
+
+/* ---------- Party items and traps (online) ---------- */
+.item-slot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 76px; min-height: 76px; padding: 4px; border: 3px solid var(--ink); border-radius: 22px; background: var(--mustard); box-shadow: var(--drop); font-size: 13px; pointer-events: auto; touch-action: none; animation: item-in 0.35s var(--spring); }
+.item-slot[hidden] { display: none; }
+.item-slot.down { translate: 0 4px; box-shadow: 0 1px 0 var(--ink); }
+.item-slot kbd { min-width: 22px; height: 20px; font-size: 11px; border-bottom-width: 3px; }
+@keyframes item-in { from { scale: 0.3; rotate: -14deg; } }
+.trap-status { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.trap-status span { display: flex; align-items: center; gap: 5px; padding: 3px 10px 3px 5px; border: 3px solid var(--ink); border-radius: 99px; background: var(--paper); font-size: 13px; white-space: nowrap; }
+.trap-status .ice { background: #cfeeff; }
+.trap-status .oil { background: #d9cbee; }
+.trap-status .spikes { background: #ffd0c6; }
+.trap-status b { font-variant-numeric: tabular-nums; }
+.trap-tag { display: flex; align-items: center; gap: 4px; }
+.trap-tag[hidden] { display: none; }
+.trap-tag .ic { flex: none; }
+.trap-tag b { min-width: 1.6em; padding: 0 3px; border-radius: 8px; background: var(--paper); color: var(--ink); text-align: center; font-variant-numeric: tabular-nums; -webkit-text-stroke: 0; }
+.item-roll { position: absolute; inset: 0; z-index: 25; display: grid; place-items: center; background: rgb(42 29 53 / 0.35); pointer-events: none; }
+.item-roll > div { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 200px; padding: 18px 28px; border: 4px solid var(--ink); border-radius: 28px; background: var(--paper); box-shadow: 0 8px 0 var(--ink); animation: item-in 0.35s var(--spring); }
+.item-roll.won > div { background: var(--mustard); }
+.item-roll b { font-size: 28px; }
+.item-roll small { font-size: 14px; }
+.trap-word { position: absolute; top: 34%; left: 0; right: 0; z-index: 6; text-align: center; font-size: clamp(48px, 14vw, 92px); color: #fff; -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; pointer-events: none; rotate: -6deg; animation: trap-word 0.45s var(--spring); }
+.trap-word.ice { color: #bfe9ff; }
+.trap-word.oil { color: #b996e8; }
+.trap-word.spikes { color: var(--mustard); }
+.trap-word.mine { color: #ff7a2a; font-size: clamp(64px, 20vw, 130px); }
+@keyframes trap-word { from { scale: 2.4; opacity: 0; } }
+.trap-flash { position: absolute; inset: 0; z-index: 5; pointer-events: none; opacity: 0; animation: trap-flash 0.8s ease-out; }
+.trap-flash.ice { background: radial-gradient(circle, transparent 40%, #bfe9ff); }
+.trap-flash.oil { background: radial-gradient(circle, transparent 45%, #231a30); }
+.trap-flash.spikes { background: radial-gradient(circle, transparent 55%, #d8432f); }
+.trap-flash.mine { background: radial-gradient(circle, #fff 10%, #ffb03a 60%, #d8432f); animation-duration: 1.2s; }
+@keyframes trap-flash { 0% { opacity: 0.9; } 100% { opacity: 0; } }
+/* While the effect lasts: frost round the edges, or smears. */
+.game.fx-ice::after, .game.fx-oil::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.game.fx-ice::after { box-shadow: inset 0 0 60px 22px rgb(190 233 255 / 0.85); }
+.game.fx-oil::after { background: radial-gradient(ellipse at 4% 92%, rgb(35 26 48 / 0.75) 0 7%, transparent 8%), radial-gradient(ellipse at 96% 22%, rgb(35 26 48 / 0.7) 0 6%, transparent 7%), radial-gradient(ellipse at 92% 96%, rgb(35 26 48 / 0.65) 0 9%, transparent 10%), radial-gradient(ellipse at 2% 34%, rgb(35 26 48 / 0.6) 0 5%, transparent 6%); }
+.reduce-motion .trap-flash { display: none; }
+body:has(.toast.show) .trap-status { margin-top: 58px; }
