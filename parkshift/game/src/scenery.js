@@ -2000,6 +2000,7 @@ export class View3D {
         drive.hazard ||
         drive.health <= 3 ||
         (this.ghostSamples && (drive.moved || this.demo)) ||
+        this.ghostsBusy || // friends' ghosts move while my car stands
         drive.elevators.some((e) => e.state === "moving") ||
         drive.gates.some((g) => g.open > 0 && g.open < 1),
     );
@@ -3015,6 +3016,22 @@ export class View2D {
       };
       mark(g.x, g.z, g.h, 1.7, "rgba(255,210,58,.85)");
       mark(d.x + Math.sin(d.h) * 1.3, d.z + Math.cos(d.h) * 1.3, d.h, 0.8, "#2ee65a");
+    }
+    for (const o of this.ghosts2d || []) {
+      p.save();
+      p.translate(o.x, o.z);
+      p.rotate(-o.h);
+      p.globalAlpha = o.opacity;
+      p.fillStyle = o.color;
+      p.fillRect(-o.car.width / 2, -o.car.length / 2, o.car.width, o.car.length);
+      p.restore();
+      p.save();
+      p.globalAlpha = Math.min(1, o.opacity * 2.5);
+      p.fillStyle = o.color;
+      p.font = "bold 0.8px sans-serif";
+      p.textAlign = "center";
+      p.fillText(o.nick, o.x, o.z - o.car.length / 2 - 0.3);
+      p.restore();
     }
   }
   hit() {}

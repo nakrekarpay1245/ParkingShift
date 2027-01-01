@@ -12,6 +12,10 @@ function wrap(conn, dispose) {
     onData: () => {},
     onClose: () => {},
     closed: false,
+    /** Bytes still waiting to leave; live ghost poses are skipped while this is high. */
+    get buffered() {
+      return conn.dataChannel?.bufferedAmount || 0;
+    },
     send(msg) {
       if (!link.closed && conn.open) conn.send(msg);
     },

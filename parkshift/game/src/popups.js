@@ -93,7 +93,7 @@ export function settings() {
   return `${head("Ayarlar")}<div class="sheet-scroll">
   <div class="toggles">${toggle("sfx", "sound", "Ses efektleri")}${toggle("music", "music", "Müzik")}${toggle("muted", "sound", "Sessiz")}</div>
   ${slider("volume", "sound", "Efekt sesi düzeyi", s.volume, "vol-value")}${slider("music-volume", "music", "Müzik düzeyi", s.musicVolume, "music-value")}
-  <div class="toggles">${toggle("reducedMotion", "motion", "Hareketi azalt")}${toggle("simGear", "gears", "Manuel vites")}${toggle("backupCam", "camera", "Geri görüş")}${toggle("ghost", "ghost", "Hayalet araç")}${toggle("fps", "clock", "FPS sayacı")}
+  <div class="toggles">${toggle("reducedMotion", "motion", "Hareketi azalt")}${toggle("simGear", "gears", "Manuel vites")}${toggle("backupCam", "camera", "Geri görüş")}${toggle("ghost", "ghost", "Hayalet araç")}${toggle("friendGhosts", "ghost", "Online hayalet")}${toggle("fps", "clock", "FPS sayacı")}
   <button class="toggle" role="switch" aria-checked="${Boolean(S.save.freeplay)}" data-action="freeplay">${icon("lock", 34)}<span>Tüm parkurlar açık (test)</span><i></i></button></div>
   ${cameraSettings()}
   ${pick("quality", "Grafik kalitesi", [["auto", "Otomatik"], ["low", "Düşük"], ["medium", "Orta"], ["high", "Yüksek"]])}

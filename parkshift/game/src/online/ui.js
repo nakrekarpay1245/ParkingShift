@@ -10,6 +10,8 @@ import { icon } from "../icons.js";
 import { hostSession, joinSession } from "./session.js";
 import { standings, readCode, cleanNick, MIN_PLAYERS, MAX_PLAYERS, MAX_COURSES, CODE_LENGTH } from "./match.js";
 import * as transport from "./peer.js";
+import { GHOST, packPose, packRun } from "./ghost.js";
+import { FriendGhosts } from "./ghost_view.js";
 
 // build.mjs replaces the placeholder with a hash of the bundle: equal versions drive equal courses.
 export const BUILD = globalThis.PARKSHIFT_BUILD || "__PS_BUILD__";
@@ -40,7 +42,12 @@ let api = null,
   syncTimer = 0,
   clock = 0,
   wakeLock = null,
-  noted = 0;
+  noted = 0,
+  attempt = 0, // changes on every retry, so that the others restart my ghost
+  driving = null, // the Drive of the latest frame
+  poseAt = 0,
+  stood = "";
+const friends = new FriendGhosts();
 const form = { nick: cleanNick(store("localStorage", NICK_KEY)?.nick ?? ""), code: "" };
 if (!store("localStorage", NICK_KEY)) form.nick = "";
 
@@ -141,6 +148,8 @@ function leftSeat(code) {
 }
 /** Ends the session, if any, without drawing anything. */
 function drop() {
+  friends.clear();
+  driving = null;
   session?.leave();
   session = null;
   run = null;
@@ -166,6 +175,10 @@ function loadCourse() {
   const course = courses.find((c) => c.id === state.courses[run.k]);
   const car = CARS.find((c) => c.id === self.cars[run.k]) || CARS[0];
   run.busy = false;
+  friends.clear(); // the previous course's ghosts go with it
+  driving = null;
+  attempt = Math.max(attempt + 1, Date.now() % 1e9);
+  poseAt = 0;
   api.load(course, parkCar(effectiveCar(car, defaultCarMod())));
   const hud = $(".hud");
   $("#gameframe")?.classList.add("relay-on");
@@ -204,6 +217,8 @@ function sync() {
 /** Back to (or repaint) the online page: lobby, waiting, standings or an error. */
 function show() {
   if (run || session?.state?.phase === "results") api.clearToast();
+  friends.clear();
+  driving = null;
   if (run) {
     run = null;
     api.closeDialog();
@@ -229,6 +244,11 @@ export function onFinish(event) {
   if (event.win) {
     progress.k = mine.k + 1;
     session.finish(mine.k);
+    if (driving) {
+      sendPose(driving, true); // the others see me come to rest in the bay
+      const rest = [driving.time, driving.x, driving.y, driving.z, driving.h];
+      session.sendRun(mine.k, packRun(driving.ghostSamples, rest));
+    }
     api.sound.fx("parked");
     api.sound.fx("win");
     api.toast(progress.k < total ? `Parkur ${progress.k}/${total} tamam!` : "Bitirdin!", "check");
@@ -317,6 +337,46 @@ export function frame(drive) {
     board();
   }
   tuck(drive);
+  driving = drive;
+  sendPose(drive);
+  showGhosts(drive);
+}
+
+// ---- Friends' ghosts ----
+function sendPose(drive, force = false) {
+  if (!run || !session?.state) return;
+  const now = performance.now();
+  const place = `${drive.x.toFixed(2)},${drive.z.toFixed(2)},${drive.h.toFixed(2)}`;
+  if (!force && now - poseAt < (place === stood ? GHOST.sendStill : GHOST.sendMoving) - 4) return;
+  poseAt = now;
+  stood = place;
+  session.sendPose(packPose(session.state.matchId, run.k, attempt, session.now() - session.state.startAt, drive));
+}
+function showGhosts(drive) {
+  const view = api.view(),
+    state = session.state;
+  if (!view) return;
+  if (S.save.settings.friendGhosts === false) {
+    friends.clear();
+    if (globalThis.PARKSHIFT_TEST) Object.assign(PARKSHIFT_TEST, { ghosts: [], ghostMeshes: 0 });
+    return;
+  }
+  const list = session.ghosts
+    .ghosts({ players: state.players, me: session.me, k: run.k, attempt, time: drive.time, now: Date.now() })
+    .map((g) => ({ ...g, car: parkCar(effectiveCar(CARS.find((c) => c.id === g.carId) || CARS[0], defaultCarMod())) }));
+  const goal = drive.course.goal;
+  const before = globalThis.PARKSHIFT_TEST && performance.now();
+  const shown = friends.update(view, drive, list, [
+    bounds(corners(drive.x, drive.y, drive.z, drive.h, drive.car.width, drive.car.length, [0, 1.6])),
+    bounds(corners(goal.x, goal.y, goal.z, goal.h, goal.width, goal.length, [0])),
+  ]);
+  if (globalThis.PARKSHIFT_TEST)
+    Object.assign(PARKSHIFT_TEST, {
+      ghosts: shown.map(({ car, ...g }) => ({ ...g, carId: car.id, width: car.width, length: car.length })),
+      ghostCost: performance.now() - before,
+      ghostAt: Date.now(), // when these positions were worked out
+      ghostMeshes: view.scene?.children.filter((o) => o.name === "friend-ghost").length ?? 0,
+    });
 }
 
 // ---- Screens ----
@@ -494,6 +554,10 @@ export function init(hooks) {
     if (e.target.id === "relay-nick") form.nick = e.target.value;
   });
   setInterval(() => Date.now() - noted >= 2000 && note(), 1000);
+  // A pause sheet stops the frames but the car is still on the course. A hidden or locked page stays
+  // quiet, and its ghost fades out for the others.
+  // Checked twice per period: a timer that fires a millisecond early must not double the silence.
+  setInterval(() => !document.hidden && driving && performance.now() - poseAt >= GHOST.sendStill && sendPose(driving), GHOST.sendStill / 2);
   const wake = () => {
     if (document.hidden || !session) return;
     session.wake?.();

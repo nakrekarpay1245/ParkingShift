@@ -660,3 +660,7 @@ noscript { position: fixed; inset: 0; z-index: 60; display: grid; place-items: c
   .home .top { padding-left: 6px; padding-right: 6px; }
   .home .top .pill { gap: 3px; padding: 4px 8px; font-size: 14px; }
 }
+
+/* Friends' ghosts: name tags over the course, under the HUD, never in the way of a touch. */
+.ghost-tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ghost-tag { position: absolute; top: 0; left: 0; padding: 1px 7px; border: 2px solid var(--ink); border-radius: 9px; color: #fff; font-size: 12px; font-weight: 800; line-height: 16px; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / 0.55); }

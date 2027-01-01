@@ -1,7 +1,7 @@
 // The parking relay as the host sees it. No network and no DOM here: the host feeds events in and
 // broadcasts snapshot() out, so every rule can be tested in Node.
 
-export const PROTO = 1;
+export const PROTO = 2; // 2: friends' ghosts
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
 export const MAX_COURSES = 33;

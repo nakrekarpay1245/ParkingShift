@@ -1269,7 +1269,7 @@ const DATA = {
     if (s) s.scrollTop = 0;
   },
   switch(key, b) {
-    if (!["sfx", "music", "overview", "simGear", "backupCam", "ghost", "reducedMotion", "lowQuality", "muted", "fps"].includes(key)) return;
+    if (!["sfx", "music", "overview", "simGear", "backupCam", "ghost", "friendGhosts", "reducedMotion", "lowQuality", "muted", "fps"].includes(key)) return;
     const s = S.save.settings;
     s[key] = !s[key];
     if (key === "overview") s.cameraMode = s.overview ? 1 : 0;
@@ -1514,6 +1514,7 @@ function init() {
     clearToast: () => $("#toast").classList.remove("show"),
     sound,
     screen: () => S.screen,
+    view: () => S.view,
   });
   if (globalThis.PARKSHIFT_TEST) Object.assign(globalThis.PARKSHIFT_TEST, { drive: () => S.drive, project: (x, y, z) => S.view.screenPoint?.(x, y, z) });
 }
